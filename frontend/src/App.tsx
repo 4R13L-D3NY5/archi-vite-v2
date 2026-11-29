@@ -5,6 +5,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Palette,
   Search,
   Users,
 } from 'lucide-react'
@@ -27,11 +28,18 @@ import { UsersAuditView } from './components/UsersAuditView'
 
 type NavTab = 'dashboard' | 'hierarchy' | 'search' | 'integrations' | 'team'
 
+const THEMES = {
+  cyberpunk: { primary: '#a855f7', secondary: '#6366f1', bg: 'rgba(168, 85, 247, 0.15)' },
+  emerald: { primary: '#10b981', secondary: '#06b6d4', bg: 'rgba(16, 185, 129, 0.15)' },
+  ocean: { primary: '#38bdf8', secondary: '#3b82f6', bg: 'rgba(56, 189, 248, 0.15)' },
+} as const
+
 export default function App() {
   const [session, setSession] = useState<AuthResponse | null>(null)
   const [tenantSlug, setTenantSlug] = useState('acme')
   const [userEmail, setUserEmail] = useState('')
   const [tab, setTab] = useState<NavTab>('dashboard')
+  const [theme, setTheme] = useState<keyof typeof THEMES>('cyberpunk')
 
   const [folders, setFolders] = useState<FolderItem[]>([])
   const [documents, setDocuments] = useState<DocumentItem[]>([])
@@ -62,6 +70,13 @@ export default function App() {
       setUsers(team)
     }
   }, [session])
+
+  useEffect(() => {
+    const t = THEMES[theme]
+    document.documentElement.style.setProperty('--primary-glow', t.primary)
+    document.documentElement.style.setProperty('--secondary-glow', t.secondary)
+    document.documentElement.style.setProperty('--primary-glow-bg', t.bg)
+  }, [theme])
 
   useEffect(() => {
     if (session) {
@@ -162,21 +177,41 @@ export default function App() {
           </button>
         ))}
 
-        <button
-          type="button"
-          onClick={() => setSession(null)}
-          className="btn-ghost"
-          style={{
-            marginTop: 'auto',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 12px',
-            fontSize: 13,
-          }}
-        >
-          <LogOut size={15} /> Cerrar Sesión
-        </button>
+        <div style={{ marginTop: 'auto', display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8f9cae' }}>
+            <Palette size={14} /> Tema:
+            {(['cyberpunk', 'emerald', 'ocean'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTheme(k)}
+                title={k}
+                style={{
+                  width: 16,
+                  height: 16,
+                  borderRadius: '50%',
+                  border: theme === k ? '2px solid #fff' : 'none',
+                  background: THEMES[k].primary,
+                  cursor: 'pointer',
+                }}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSession(null)}
+            className="btn-ghost"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '10px 12px',
+              fontSize: 13,
+            }}
+          >
+            <LogOut size={15} /> Cerrar Sesión
+          </button>
+        </div>
       </aside>
 
       <main style={{ flex: 1, padding: 24, overflowY: 'auto' }}>

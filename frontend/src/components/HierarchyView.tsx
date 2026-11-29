@@ -1,14 +1,18 @@
 import { FormEvent, useMemo, useRef, useState } from 'react'
 import Tree, { RawNodeDatum } from 'react-d3-tree'
 import {
+  Copy,
   Eye,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
   GitBranch,
   List,
+  QrCode,
+  Search,
   Sparkles,
   Upload,
+  X,
 } from 'lucide-react'
 import { api, DocumentItem, FolderItem } from '../api/client'
 
@@ -68,6 +72,9 @@ export function HierarchyView({
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null)
   const [viewMode, setViewMode] = useState<'graph' | 'compact'>('graph')
   const [newFolderName, setNewFolderName] = useState('')
+  const [docSearch, setDocSearch] = useState('')
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'local' | 'google_drive' | 'external_dms'>('all')
+  const [qrDoc, setQrDoc] = useState<DocumentItem | null>(null)
   const [indexingId, setIndexingId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -78,10 +85,15 @@ export function HierarchyView({
 
   const visibleDocs = useMemo(
     () =>
-      selectedFolderId === null
-        ? documents
-        : documents.filter((d) => d.folder_id === selectedFolderId),
-    [documents, selectedFolderId]
+      documents.filter((d) => {
+        if (selectedFolderId !== null && d.folder_id !== selectedFolderId) return false
+        if (sourceFilter !== 'all' && d.source !== sourceFilter) return false
+        if (docSearch.trim() && !d.title.toLowerCase().includes(docSearch.toLowerCase())) {
+          return false
+        }
+        return true
+      }),
+    [documents, selectedFolderId, sourceFilter, docSearch]
   )
 
   const selectedFolder = folders.find((f) => f.id === selectedFolderId) || null
@@ -238,6 +250,29 @@ export function HierarchyView({
             </div>
           ) : (
             <div style={{ padding: 16, display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 6, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
+                  <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: '#8f9cae' }} />
+                  <input
+                    className="input-dark"
+                    style={{ paddingLeft: 32, paddingTop: 8, paddingBottom: 8, fontSize: 13 }}
+                    placeholder="Filtrar documentos por nombre..."
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="input-dark"
+                  style={{ width: 170, paddingTop: 8, paddingBottom: 8, fontSize: 13 }}
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
+                >
+                  <option value="all">Todos los orígenes</option>
+                  <option value="local">Local</option>
+                  <option value="google_drive">Google Drive</option>
+                  <option value="external_dms">DMS Externo</option>
+                </select>
+              </div>
               {visibleDocs.map((doc) => (
                 <div
                   key={doc.id}
@@ -320,6 +355,14 @@ export function HierarchyView({
             >
               <Eye size={15} /> Abrir Vista Previa
             </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              onClick={() => setQrDoc(selectedDoc)}
+            >
+              <QrCode size={15} /> Código QR / Compartir
+            </button>
             {canEdit && (
               <button
                 type="button"
@@ -338,6 +381,39 @@ export function HierarchyView({
           </div>
         )}
       </div>
+
+      {qrDoc && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 55, background: 'rgba(4,6,12,0.8)', display: 'grid', placeItems: 'center', padding: 20 }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 380, borderRadius: 16, padding: 24, display: 'grid', gap: 14, textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>Compartir / QR</strong>
+              <button type="button" className="btn-ghost" style={{ padding: '4px 8px' }} onClick={() => setQrDoc(null)}>
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{qrDoc.title}</div>
+            <div style={{ padding: 14, background: '#fff', borderRadius: 12, margin: '0 auto' }}>
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`${window.location.origin}/?doc=${qrDoc.id}`)}`}
+                alt="QR"
+                width={160}
+                height={160}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              onClick={() => {
+                navigator.clipboard.writeText(`${window.location.origin}/?doc=${qrDoc.id}`)
+                onNotify('Enlace copiado al portapapeles.')
+              }}
+            >
+              <Copy size={14} /> Copiar Enlace Directo
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -7,11 +7,11 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ onSuccess }: AuthScreenProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('register')
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [tenantName, setTenantName] = useState('Acme Corp')
   const [tenantSlug, setTenantSlug] = useState('acme')
   const [email, setEmail] = useState('admin@acme.com')
-  const [password, setPassword] = useState('strong-password-123')
+  const [password, setPassword] = useState('password123')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
