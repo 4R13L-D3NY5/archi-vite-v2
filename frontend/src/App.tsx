@@ -9,8 +9,8 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
-  Palette,
   Search,
+  Settings,
   Users,
 } from 'lucide-react'
 import {
@@ -34,6 +34,7 @@ import { IntegrationsView } from './components/IntegrationsView'
 import { ReportsAndImportView } from './components/ReportsAndImportView'
 import { RetentionAlertsView } from './components/RetentionAlertsView'
 import { SemanticSearchView } from './components/SemanticSearchView'
+import { FontKey, SettingsAndEncodingView, ThemeKey } from './components/SettingsAndEncodingView'
 import { UsersAuditView } from './components/UsersAuditView'
 import { WorkflowView } from './components/WorkflowView'
 
@@ -47,6 +48,7 @@ type NavTab =
   | 'reports'
   | 'team'
   | 'backups'
+  | 'settings'
 
 const THEMES = {
   cyberpunk: { primary: '#a855f7', secondary: '#6366f1', bg: 'rgba(168, 85, 247, 0.15)' },
@@ -59,7 +61,15 @@ export default function App() {
   const [tenantSlug, setTenantSlug] = useState('acme')
   const [userEmail, setUserEmail] = useState('')
   const [tab, setTab] = useState<NavTab>('dashboard')
-  const [theme, setTheme] = useState<keyof typeof THEMES>('cyberpunk')
+  const [theme, setTheme] = useState<ThemeKey>(
+    () => (localStorage.getItem('pref_theme') as ThemeKey) || 'cyberpunk'
+  )
+  const [font, setFont] = useState<FontKey>(
+    () => (localStorage.getItem('pref_font') as FontKey) || 'Outfit'
+  )
+  const [glowEnabled, setGlowEnabled] = useState(
+    () => localStorage.getItem('pref_glow') !== 'false'
+  )
 
   const [folders, setFolders] = useState<FolderItem[]>([])
   const [documents, setDocuments] = useState<DocumentItem[]>([])
@@ -105,7 +115,15 @@ export default function App() {
     document.documentElement.style.setProperty('--primary-glow', t.primary)
     document.documentElement.style.setProperty('--secondary-glow', t.secondary)
     document.documentElement.style.setProperty('--primary-glow-bg', t.bg)
-  }, [theme])
+    document.documentElement.style.setProperty(
+      '--glow-shadow-intensity',
+      glowEnabled ? `${t.primary}4d` : 'transparent'
+    )
+    document.documentElement.style.fontFamily = `'${font}', system-ui, sans-serif`
+    localStorage.setItem('pref_theme', theme)
+    localStorage.setItem('pref_font', font)
+    localStorage.setItem('pref_glow', String(glowEnabled))
+  }, [theme, font, glowEnabled])
 
   useEffect(() => {
     if (session) {
@@ -188,6 +206,7 @@ export default function App() {
             ['reports', 'Importar & Reportes', FileSpreadsheet],
             ['team', 'Equipo & Auditoría', Users],
             ['backups', 'Backups & Guía', Database],
+            ['settings', 'Preferencias & Cód.', Settings],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -211,25 +230,6 @@ export default function App() {
         ))}
 
         <div style={{ marginTop: 'auto', display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8f9cae' }}>
-            <Palette size={14} /> Tema:
-            {(['cyberpunk', 'emerald', 'ocean'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTheme(k)}
-                title={k}
-                style={{
-                  width: 16,
-                  height: 16,
-                  borderRadius: '50%',
-                  border: theme === k ? '2px solid #fff' : 'none',
-                  background: THEMES[k].primary,
-                  cursor: 'pointer',
-                }}
-              />
-            ))}
-          </div>
           <button
             type="button"
             onClick={() => setSession(null)}
@@ -369,6 +369,21 @@ export default function App() {
             onError={(m) => {
               setNotice(null)
               setError(m)
+            }}
+          />
+        )}
+
+        {tab === 'settings' && (
+          <SettingsAndEncodingView
+            theme={theme}
+            font={font}
+            glowEnabled={glowEnabled}
+            onChangeTheme={setTheme}
+            onChangeFont={setFont}
+            onToggleGlow={setGlowEnabled}
+            onNotify={(m) => {
+              setError(null)
+              setNotice(m)
             }}
           />
         )}

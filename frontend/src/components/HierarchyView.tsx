@@ -3,11 +3,13 @@ import Tree, { CustomNodeElementProps, RawNodeDatum } from 'react-d3-tree'
 import {
   Copy,
   Eye,
+  FileCode,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
   GitBranch,
   List,
+  MapPin,
   QrCode,
   Search,
   Sparkles,
@@ -39,21 +41,26 @@ function buildD3Tree(
       .filter((f) => f.parent_id === parentId)
       .map((f) => ({
         name: f.name,
-        attributes: { tipo: 'Carpeta', id: f.id },
+        attributes: {
+          tipo: f.is_physical_location ? 'Física' : 'Lógica',
+          id: f.id,
+          abbr: f.abbreviation || '',
+          ret: f.retention_months ? `${f.retention_months}m` : '',
+        },
         children: mapChildren(f.id),
       }))
     const childDocs = documents
       .filter((d) => d.folder_id === parentId)
       .map((d) => ({
         name: d.title,
-        attributes: { tipo: d.source, id: d.id },
+        attributes: { tipo: d.source, id: d.id, abbr: '', ret: '' },
       }))
     return [...childFolders, ...childDocs]
   }
 
   return {
     name: tenantSlug || 'Workspace',
-    attributes: { tipo: 'Raíz', id: 'root' },
+    attributes: { tipo: 'Raíz', id: 'root', abbr: '', ret: '' },
     children: mapChildren(null),
   }
 }
@@ -72,8 +79,16 @@ export function HierarchyView({
 }: HierarchyViewProps) {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null)
-  const [viewMode, setViewMode] = useState<'graph' | 'compact'>('graph')
+  const [viewMode, setViewMode] = useState<'graph' | 'linux' | 'compact'>(
+    () => (localStorage.getItem('default_tree_view') as 'graph' | 'linux' | 'compact') || 'graph'
+  )
+  const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({})
+
   const [newFolderName, setNewFolderName] = useState('')
+  const [newFolderAbbr, setNewFolderAbbr] = useState('')
+  const [newFolderPhysical, setNewFolderPhysical] = useState(false)
+  const [newFolderRetention, setNewFolderRetention] = useState('')
+
   const [docSearch, setDocSearch] = useState('')
   const [sourceFilter, setSourceFilter] = useState<'all' | 'local' | 'google_drive' | 'external_dms'>('all')
   const [qrDoc, setQrDoc] = useState<DocumentItem | null>(null)
@@ -84,89 +99,6 @@ export function HierarchyView({
     () => buildD3Tree(tenantSlug, folders, documents),
     [tenantSlug, folders, documents]
   )
-
-  const renderCustomNode = ({ nodeDatum, toggleNode }: CustomNodeElementProps) => {
-    const nodeId = nodeDatum.attributes?.id as string | undefined
-    const tipo = nodeDatum.attributes?.tipo as string | undefined
-    const isFolder = tipo === 'Carpeta' || tipo === 'Raíz'
-    const isSelected =
-      (tipo === 'Carpeta' && nodeId === selectedFolderId) ||
-      (!isFolder && nodeId === selectedDoc?.id)
-    const borderColor = isSelected ? '#c084fc' : isFolder ? 'rgba(168,85,247,0.45)' : 'rgba(56,189,248,0.45)'
-
-    return (
-      <g>
-        <foreignObject width={230} height={74} x={-115} y={-37}>
-          <div
-            onClick={() => {
-              if (tipo === 'Raíz') {
-                setSelectedFolderId(null)
-              } else if (tipo === 'Carpeta' && nodeId) {
-                setSelectedFolderId(nodeId)
-                toggleNode()
-              } else if (nodeId) {
-                const found = documents.find((d) => d.id === nodeId)
-                if (found) setSelectedDoc(found)
-              }
-            }}
-            style={{
-              width: '100%',
-              height: '100%',
-              padding: '10px 13px',
-              borderRadius: 12,
-              background: '#0a0d17',
-              border: `1.5px solid ${borderColor}`,
-              boxShadow: isSelected ? '0 0 18px rgba(168, 85, 247, 0.45)' : '0 4px 12px rgba(0,0,0,0.4)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
-              {isFolder ? (
-                <FolderIcon size={15} color="#c084fc" style={{ flexShrink: 0 }} />
-              ) : (
-                <FileText size={15} color="#38bdf8" style={{ flexShrink: 0 }} />
-              )}
-              <span
-                style={{
-                  color: '#f8fafc',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {nodeDatum.name}
-              </span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span
-                style={{
-                  fontSize: 10,
-                  padding: '2px 7px',
-                  borderRadius: 999,
-                  background: isFolder ? 'rgba(168,85,247,0.16)' : 'rgba(56,189,248,0.16)',
-                  color: isFolder ? '#d8b4fe' : '#7dd3fc',
-                  fontWeight: 600,
-                }}
-              >
-                {tipo || 'Nodo'}
-              </span>
-              {nodeDatum.children && nodeDatum.children.length > 0 && (
-                <span style={{ fontSize: 10, color: '#8f9cae' }}>
-                  {nodeDatum.children.length} hijos
-                </span>
-              )}
-            </div>
-          </div>
-        </foreignObject>
-      </g>
-    )
-  }
 
   const visibleDocs = useMemo(
     () =>
@@ -183,12 +115,26 @@ export function HierarchyView({
 
   const selectedFolder = folders.find((f) => f.id === selectedFolderId) || null
 
+  function changeViewMode(mode: 'graph' | 'linux' | 'compact') {
+    setViewMode(mode)
+    localStorage.setItem('default_tree_view', mode)
+  }
+
   async function handleCreateFolder(e: FormEvent) {
     e.preventDefault()
     if (!newFolderName.trim()) return
     try {
-      const created = await api.createFolder(token, newFolderName.trim(), selectedFolderId)
+      const created = await api.createFolder(token, {
+        name: newFolderName.trim(),
+        parent_id: selectedFolderId,
+        abbreviation: newFolderAbbr.trim() || null,
+        is_physical_location: newFolderPhysical,
+        retention_months: newFolderRetention ? Number(newFolderRetention) : null,
+      })
       setNewFolderName('')
+      setNewFolderAbbr('')
+      setNewFolderPhysical(false)
+      setNewFolderRetention('')
       setSelectedFolderId(created.id)
       await onUpdated()
       onNotify(`Carpeta "${created.name}" creada.`)
@@ -222,11 +168,191 @@ export function HierarchyView({
     }
   }
 
+  const renderCustomNode = ({ nodeDatum, toggleNode }: CustomNodeElementProps) => {
+    const nodeId = nodeDatum.attributes?.id as string | undefined
+    const tipo = nodeDatum.attributes?.tipo as string | undefined
+    const abbr = nodeDatum.attributes?.abbr as string | undefined
+    const ret = nodeDatum.attributes?.ret as string | undefined
+    const isPhysical = tipo === 'Física'
+    const isFolder = tipo === 'Lógica' || isPhysical || tipo === 'Raíz'
+    const isSelected =
+      ((tipo === 'Lógica' || isPhysical) && nodeId === selectedFolderId) ||
+      (!isFolder && nodeId === selectedDoc?.id)
+    const borderColor = isSelected
+      ? '#c084fc'
+      : isPhysical
+        ? 'rgba(245,158,11,0.55)'
+        : isFolder
+          ? 'rgba(168,85,247,0.45)'
+          : 'rgba(56,189,248,0.45)'
+
+    return (
+      <g>
+        <foreignObject width={238} height={76} x={-119} y={-38}>
+          <div
+            onClick={() => {
+              if (tipo === 'Raíz') {
+                setSelectedFolderId(null)
+              } else if ((tipo === 'Lógica' || isPhysical) && nodeId) {
+                setSelectedFolderId(nodeId)
+                toggleNode()
+              } else if (nodeId) {
+                const found = documents.find((d) => d.id === nodeId)
+                if (found) setSelectedDoc(found)
+              }
+            }}
+            style={{
+              width: '100%',
+              height: '100%',
+              padding: '10px 13px',
+              borderRadius: 12,
+              background: '#0a0d17',
+              border: `1.5px solid ${borderColor}`,
+              boxShadow: isSelected ? '0 0 18px rgba(168, 85, 247, 0.45)' : '0 4px 12px rgba(0,0,0,0.4)',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              userSelect: 'none',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
+              {isPhysical ? (
+                <MapPin size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+              ) : isFolder ? (
+                <FolderIcon size={15} color="#c084fc" style={{ flexShrink: 0 }} />
+              ) : (
+                <FileText size={15} color="#38bdf8" style={{ flexShrink: 0 }} />
+              )}
+              <span
+                style={{
+                  color: '#f8fafc',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {nodeDatum.name}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span
+                style={{
+                  fontSize: 10,
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  background: isPhysical
+                    ? 'rgba(245,158,11,0.16)'
+                    : isFolder
+                      ? 'rgba(168,85,247,0.16)'
+                      : 'rgba(56,189,248,0.16)',
+                  color: isPhysical ? '#fcd34d' : isFolder ? '#d8b4fe' : '#7dd3fc',
+                  fontWeight: 600,
+                }}
+              >
+                {tipo}
+                {abbr ? ` • ${abbr}` : ''}
+                {ret ? ` • ${ret}` : ''}
+              </span>
+              {nodeDatum.children && nodeDatum.children.length > 0 && (
+                <span style={{ fontSize: 10, color: '#8f9cae' }}>{nodeDatum.children.length}</span>
+              )}
+            </div>
+          </div>
+        </foreignObject>
+      </g>
+    )
+  }
+
+  function renderLinuxBranch(parentId: string | null, prefix: string) {
+    const childFolders = folders.filter((f) => f.parent_id === parentId)
+    const childDocs = documents.filter((d) => d.folder_id === parentId)
+    const total = childFolders.length + childDocs.length
+    let idx = 0
+
+    return (
+      <div>
+        {childFolders.map((folder) => {
+          idx += 1
+          const isLast = idx === total
+          const branchChar = isLast ? '└── ' : '├── '
+          const nextPrefix = prefix + (isLast ? '    ' : '│   ')
+          const isCollapsed = !!collapsedNodes[folder.id]
+
+          return (
+            <div key={folder.id}>
+              <div
+                onClick={() => {
+                  setSelectedFolderId(folder.id)
+                  setCollapsedNodes((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))
+                }}
+                style={{
+                  cursor: 'pointer',
+                  padding: '3px 6px',
+                  borderRadius: 4,
+                  background: selectedFolderId === folder.id ? 'rgba(168,85,247,0.18)' : 'transparent',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span style={{ color: '#64748b', whiteSpace: 'pre' }}>{prefix + branchChar}</span>
+                {folder.is_physical_location ? (
+                  <MapPin size={13} color="#f59e0b" />
+                ) : (
+                  <FolderIcon size={13} color="#c084fc" />
+                )}
+                <span style={{ color: folder.is_physical_location ? '#fcd34d' : '#e2e8f0', fontWeight: 600 }}>
+                  {folder.name}/
+                </span>
+                {folder.abbreviation && (
+                  <span style={{ fontSize: 11, color: '#94a3b8' }}>[{folder.abbreviation}]</span>
+                )}
+                {folder.retention_months && (
+                  <span style={{ fontSize: 11, color: '#f59e0b' }}>({folder.retention_months}m)</span>
+                )}
+              </div>
+              {!isCollapsed && renderLinuxBranch(folder.id, nextPrefix)}
+            </div>
+          )
+        })}
+        {childDocs.map((doc) => {
+          idx += 1
+          const isLast = idx === total
+          const branchChar = isLast ? '└── ' : '├── '
+          return (
+            <div
+              key={doc.id}
+              onClick={() => setSelectedDoc(doc)}
+              onDoubleClick={() => onPreview(doc)}
+              style={{
+                cursor: 'pointer',
+                padding: '3px 6px',
+                borderRadius: 4,
+                background: selectedDoc?.id === doc.id ? 'rgba(56,189,248,0.18)' : 'transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <span style={{ color: '#64748b', whiteSpace: 'pre' }}>{prefix + branchChar}</span>
+              <FileText size={13} color="#38bdf8" />
+              <span style={{ color: '#cbd5e1' }}>{doc.title}</span>
+              <span style={{ fontSize: 11, color: '#64748b' }}>({doc.size_bytes}B • {doc.source})</span>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr 290px', gap: 16, height: 'calc(100vh - 96px)' }}>
-      {/* Left: Folder Hierarchy */}
-      <div className="glass-panel" style={{ borderRadius: 14, padding: 14, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden' }}>
-        <div style={{ fontWeight: 600, fontSize: 14 }}>Estructura de Carpetas</div>
+    <div style={{ display: 'grid', gridTemplateColumns: '255px 1fr 290px', gap: 16, height: 'calc(100vh - 96px)' }}>
+      {/* Left: Logical/Physical Folder Hierarchy */}
+      <div className="glass-panel" style={{ borderRadius: 14, padding: 14, display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
+        <div style={{ fontWeight: 600, fontSize: 14 }}>Estructura Lógica / Física</div>
 
         <button
           type="button"
@@ -244,25 +370,50 @@ export function HierarchyView({
               type="button"
               onClick={() => setSelectedFolderId(folder.id)}
               className={selectedFolderId === folder.id ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '8px 10px', textAlign: 'left', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}
+              style={{ padding: '8px 10px', textAlign: 'left', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
             >
-              <FolderIcon size={14} /> {folder.name}
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {folder.is_physical_location ? <MapPin size={14} color="#f59e0b" /> : <FolderIcon size={14} />}
+                {folder.name}
+              </span>
+              {folder.abbreviation && (
+                <span style={{ fontSize: 10, opacity: 0.75 }}>{folder.abbreviation}</span>
+              )}
             </button>
           ))}
-          {folders.length === 0 && (
-            <div style={{ fontSize: 12, color: '#8f9cae' }}>Sin carpetas aún.</div>
-          )}
         </div>
 
         {canEdit && (
-          <form onSubmit={handleCreateFolder} style={{ display: 'grid', gap: 8, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+          <form onSubmit={handleCreateFolder} style={{ display: 'grid', gap: 7, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
             <input
               className="input-dark"
-              style={{ padding: '7px 10px', fontSize: 13 }}
-              placeholder="Nueva carpeta..."
+              style={{ padding: '7px 10px', fontSize: 12 }}
+              placeholder="Nombre de carpeta..."
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
             />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="input-dark"
+                style={{ padding: '6px 8px', fontSize: 12 }}
+                placeholder="Código (ej. LEG)"
+                value={newFolderAbbr}
+                onChange={(e) => setNewFolderAbbr(e.target.value)}
+              />
+              <input
+                className="input-dark"
+                type="number"
+                min={1}
+                style={{ padding: '6px 8px', fontSize: 12, width: 92 }}
+                placeholder="Meses"
+                value={newFolderRetention}
+                onChange={(e) => setNewFolderRetention(e.target.value)}
+              />
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#cbd5e1', cursor: 'pointer' }}>
+              <input type="checkbox" checked={newFolderPhysical} onChange={(e) => setNewFolderPhysical(e.target.checked)} />
+              Es Ubicación Física (Estante/Caja)
+            </label>
             <button type="submit" className="btn-ghost" style={{ padding: '7px 10px', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <FolderPlus size={14} /> Crear en {selectedFolder ? selectedFolder.name : 'Raíz'}
             </button>
@@ -270,42 +421,25 @@ export function HierarchyView({
         )}
       </div>
 
-      {/* Center: Interactive D3 Tree or Compact Document Explorer */}
+      {/* Center: D3 Graph / Linux Console / Compact List */}
       <div className="glass-panel" style={{ borderRadius: 14, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => setViewMode('graph')}
-              className={viewMode === 'graph' ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
-            >
+        <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" onClick={() => changeViewMode('graph')} className={viewMode === 'graph' ? 'btn-primary' : 'btn-ghost'} style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
               <GitBranch size={14} /> Árbol Gráfico
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('compact')}
-              className={viewMode === 'compact' ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
-            >
+            <button type="button" onClick={() => changeViewMode('linux')} className={viewMode === 'linux' ? 'btn-primary' : 'btn-ghost'} style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <FileCode size={14} /> Consola Linux
+            </button>
+            <button type="button" onClick={() => changeViewMode('compact')} className={viewMode === 'compact' ? 'btn-primary' : 'btn-ghost'} style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
               <List size={14} /> Lista ({visibleDocs.length})
             </button>
           </div>
 
           {canEdit && (
             <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                style={{ display: 'none' }}
-                onChange={(e) => handleFileSelected(e.target.files?.[0])}
-              />
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ padding: '8px 14px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
-                onClick={() => fileInputRef.current?.click()}
-              >
+              <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelected(e.target.files?.[0])} />
+              <button type="button" className="btn-primary" style={{ padding: '8px 14px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }} onClick={() => fileInputRef.current?.click()}>
                 <Upload size={14} /> Subir Documento
               </button>
             </div>
@@ -313,7 +447,7 @@ export function HierarchyView({
         </div>
 
         <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
-          {viewMode === 'graph' ? (
+          {viewMode === 'graph' && (
             <div className="rd3t-tree-container" style={{ width: '100%', height: '100%' }}>
               <Tree
                 data={treeData}
@@ -325,7 +459,18 @@ export function HierarchyView({
                 renderCustomNodeElement={renderCustomNode}
               />
             </div>
-          ) : (
+          )}
+
+          {viewMode === 'linux' && (
+            <div style={{ padding: 20, fontFamily: "'Fira Code', monospace", fontSize: 13, lineHeight: 1.65 }}>
+              <div style={{ color: '#c084fc', fontWeight: 700, marginBottom: 6 }}>
+                /{tenantSlug}/ (doble clic en archivo para vista previa)
+              </div>
+              {renderLinuxBranch(null, '')}
+            </div>
+          )}
+
+          {viewMode === 'compact' && (
             <div style={{ padding: 16, display: 'grid', gap: 10 }}>
               <div style={{ display: 'flex', gap: 10, marginBottom: 6, flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
@@ -374,39 +519,17 @@ export function HierarchyView({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onPreview(doc)
-                      }}
-                    >
+                    <button type="button" className="btn-ghost" style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }} onClick={(e) => { e.stopPropagation(); onPreview(doc) }}>
                       <Eye size={14} /> Ver
                     </button>
                     {canEdit && (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={indexingId === doc.id}
-                        style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleIndexNow(doc)
-                        }}
-                      >
+                      <button type="button" className="btn-ghost" disabled={indexingId === doc.id} style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }} onClick={(e) => { e.stopPropagation(); handleIndexNow(doc) }}>
                         <Sparkles size={14} /> {indexingId === doc.id ? '...' : 'IA'}
                       </button>
                     )}
                   </div>
                 </div>
               ))}
-              {visibleDocs.length === 0 && (
-                <div style={{ color: '#8f9cae', fontSize: 14 }}>
-                  No hay documentos en esta carpeta. Usá "Subir Documento" arriba a la derecha.
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -421,14 +544,18 @@ export function HierarchyView({
             <div style={{ fontSize: 12, color: '#8f9cae' }}>Tipo: {selectedDoc.mime_type}</div>
             <div style={{ fontSize: 12, color: '#8f9cae' }}>Tamaño: {selectedDoc.size_bytes} bytes</div>
             <div style={{ fontSize: 12, color: '#8f9cae' }}>Origen: {selectedDoc.source}</div>
+            {selectedDoc.physical_location && (
+              <div style={{ fontSize: 12, color: '#fcd34d' }}>Ubicación Física: {selectedDoc.physical_location}</div>
+            )}
+            {selectedDoc.retention_months && (
+              <div style={{ fontSize: 12, color: '#f59e0b' }}>Retención: {selectedDoc.retention_months} meses</div>
+            )}
             <div style={{ fontSize: 12, color: '#8f9cae' }}>
               Subido: {new Date(selectedDoc.created_at).toLocaleString()}
             </div>
             {workflowStates.length > 0 && canEdit && (
               <div>
-                <label style={{ display: 'block', fontSize: 11, color: '#8f9cae', marginBottom: 4 }}>
-                  Estado Workflow
-                </label>
+                <label style={{ display: 'block', fontSize: 11, color: '#8f9cae', marginBottom: 4 }}>Estado Workflow</label>
                 <select
                   className="input-dark"
                   style={{ padding: '7px 10px', fontSize: 13 }}
@@ -452,32 +579,29 @@ export function HierarchyView({
                 </select>
               </div>
             )}
-            <button
-              type="button"
-              className="btn-primary"
-              style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-              onClick={() => onPreview(selectedDoc)}
-            >
+            <button type="button" className="btn-primary" style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => onPreview(selectedDoc)}>
               <Eye size={15} /> Abrir Vista Previa
             </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-              onClick={() => setQrDoc(selectedDoc)}
-            >
+            <button type="button" className="btn-ghost" style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => setQrDoc(selectedDoc)}>
               <QrCode size={15} /> Código QR / Compartir
             </button>
             {canEdit && (
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={indexingId === selectedDoc.id}
-                style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                onClick={() => handleIndexNow(selectedDoc)}
-              >
+              <button type="button" className="btn-ghost" disabled={indexingId === selectedDoc.id} style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => handleIndexNow(selectedDoc)}>
                 <Sparkles size={15} /> Indexar para IA
               </button>
+            )}
+          </div>
+        ) : selectedFolder ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{selectedFolder.name}</div>
+            <div style={{ fontSize: 12, color: selectedFolder.is_physical_location ? '#fcd34d' : '#c084fc' }}>
+              {selectedFolder.is_physical_location ? 'Ubicación Física' : 'Carpeta Lógica'}
+            </div>
+            {selectedFolder.abbreviation && (
+              <div style={{ fontSize: 12, color: '#8f9cae' }}>Código: {selectedFolder.abbreviation}</div>
+            )}
+            {selectedFolder.retention_months && (
+              <div style={{ fontSize: 12, color: '#f59e0b' }}>Retención: {selectedFolder.retention_months} meses</div>
             )}
           </div>
         ) : (
@@ -492,28 +616,13 @@ export function HierarchyView({
           <div className="glass-panel" style={{ width: '100%', maxWidth: 380, borderRadius: 16, padding: 24, display: 'grid', gap: 14, textAlign: 'center' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong>Compartir / QR</strong>
-              <button type="button" className="btn-ghost" style={{ padding: '4px 8px' }} onClick={() => setQrDoc(null)}>
-                <X size={15} />
-              </button>
+              <button type="button" className="btn-ghost" style={{ padding: '4px 8px' }} onClick={() => setQrDoc(null)}><X size={15} /></button>
             </div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>{qrDoc.title}</div>
             <div style={{ padding: 14, background: '#fff', borderRadius: 12, margin: '0 auto' }}>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`${window.location.origin}/?doc=${qrDoc.id}`)}`}
-                alt="QR"
-                width={160}
-                height={160}
-              />
+              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`${window.location.origin}/?doc=${qrDoc.id}`)}`} alt="QR" width={160} height={160} />
             </div>
-            <button
-              type="button"
-              className="btn-primary"
-              style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-              onClick={() => {
-                navigator.clipboard.writeText(`${window.location.origin}/?doc=${qrDoc.id}`)
-                onNotify('Enlace copiado al portapapeles.')
-              }}
-            >
+            <button type="button" className="btn-primary" style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/?doc=${qrDoc.id}`); onNotify('Enlace copiado al portapapeles.') }}>
               <Copy size={14} /> Copiar Enlace Directo
             </button>
           </div>

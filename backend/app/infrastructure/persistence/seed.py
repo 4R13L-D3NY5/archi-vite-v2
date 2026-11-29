@@ -1,7 +1,17 @@
 """Idempotent seed script populating a sample commercial workspace in PostgreSQL."""
 
 from app.application.use_cases.ai import IndexDocumentUseCase
-from app.domain.entities import AuditLog, Document, DocumentSource, Folder, Role, Tenant, User
+from app.domain.entities import (
+    AuditLog,
+    Document,
+    DocumentSource,
+    Folder,
+    Role,
+    Tenant,
+    User,
+    WorkflowState,
+    WorkflowTransition,
+)
 from app.infrastructure.ai.embedder import DeterministicHashEmbedder
 from app.infrastructure.ai.text_extractor import DefaultTextExtractor
 from app.infrastructure.config import get_settings
@@ -13,6 +23,7 @@ from app.infrastructure.persistence.repositories import (
     SqlAlchemyTenantRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyVectorStore,
+    SqlAlchemyWorkflowRepository,
 )
 from app.infrastructure.security.auth_adapters import BcryptPasswordHasher
 from app.infrastructure.storage.local_storage import LocalStorageAdapter
@@ -33,13 +44,11 @@ def run_seed() -> None:
         doc_repo = SqlAlchemyDocumentRepository(db)
         audit_repo = SqlAlchemyAuditRepository(db)
         vector_store = SqlAlchemyVectorStore(db)
+        wf_repo = SqlAlchemyWorkflowRepository(db)
 
         existing = tenant_repo.get_by_slug("acme")
         if existing is not None:
             tenant = existing
-            if doc_repo.list_by_tenant(tenant.id):
-                print(f"Seed skipped: tenant 'acme' ({tenant.id}) already has documents.")
-                return
             admin = user_repo.get_by_email(tenant.id, "admin@acme.com") or user_repo.list_by_tenant(tenant.id)[0]
         else:
             tenant = tenant_repo.save(Tenant(name="Acme Corp", slug="acme"))
@@ -51,6 +60,41 @@ def run_seed() -> None:
                     role=Role.ADMIN,
                 )
             )
+
+        if not wf_repo.list_states(tenant.id):
+            s1 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Borrador", color="#94a3b8", sequence=1))
+            s2 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="En Revisión", color="#f59e0b", sequence=2))
+            s3 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Aprobado", color="#10b981", sequence=3))
+            s4 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Archivado", color="#a855f7", sequence=4))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s1.id, to_state_id=s2.id))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s2.id, to_state_id=s3.id))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s3.id, to_state_id=s4.id))
+
+        existing_folders = {f.name: f for f in folder_repo.list_by_tenant(tenant.id)}
+        if "Archivo Central - Estante A1" not in existing_folders:
+            folder_repo.save(
+                Folder(
+                    tenant_id=tenant.id,
+                    name="Archivo Central - Estante A1",
+                    abbreviation="EST-A1",
+                    is_physical_location=True,
+                    retention_months=60,
+                )
+            )
+        if "Bóveda Contable - Caja B2" not in existing_folders:
+            folder_repo.save(
+                Folder(
+                    tenant_id=tenant.id,
+                    name="Bóveda Contable - Caja B2",
+                    abbreviation="BOX-B2",
+                    is_physical_location=True,
+                    retention_months=84,
+                )
+            )
+
+        if doc_repo.list_by_tenant(tenant.id):
+            print(f"Seed ensured workflow & physical locations for 'acme' ({tenant.id}).")
+            return
 
         if user_repo.get_by_email(tenant.id, "editor@acme.com") is None:
             user_repo.save(

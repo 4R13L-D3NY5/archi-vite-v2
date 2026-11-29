@@ -141,10 +141,19 @@ export const api = {
     return request<FolderItem[]>('/api/v1/folders', {}, token)
   },
 
-  createFolder(token: string, name: string, parent_id: string | null) {
+  createFolder(
+    token: string,
+    payload: {
+      name: string
+      parent_id: string | null
+      abbreviation?: string | null
+      is_physical_location?: boolean
+      retention_months?: number | null
+    }
+  ) {
     return request<FolderItem>(
       '/api/v1/folders',
-      { method: 'POST', body: JSON.stringify({ name, parent_id }) },
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     )
   },
