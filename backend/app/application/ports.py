@@ -6,6 +6,7 @@ from uuid import UUID
 
 from app.domain.entities import (
     AuditLog,
+    BackupRecord,
     Document,
     DocumentChunk,
     DocumentSource,
@@ -15,6 +16,8 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WorkflowState,
+    WorkflowTransition,
 )
 
 
@@ -200,3 +203,29 @@ class JobQueuePort(Protocol):
 
     def enqueue_document_indexing(self, tenant_id: UUID, document_id: UUID) -> str:
         """Enqueue a document indexing job and return a job identifier."""
+
+
+class WorkflowRepositoryPort(Protocol):
+    """Persistence contract for tenant-scoped workflow states and transitions."""
+
+    def save_state(self, state: WorkflowState) -> WorkflowState:
+        """Persist a workflow state."""
+
+    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
+        """List all workflow states for a tenant ordered by sequence."""
+
+    def save_transition(self, transition: WorkflowTransition) -> WorkflowTransition:
+        """Persist an allowed state transition."""
+
+    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
+        """List all workflow transitions for a tenant."""
+
+
+class BackupRepositoryPort(Protocol):
+    """Persistence contract for tenant backup records."""
+
+    def save(self, record: BackupRecord) -> BackupRecord:
+        """Persist a backup record."""
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[BackupRecord]:
+        """List backups for a tenant."""

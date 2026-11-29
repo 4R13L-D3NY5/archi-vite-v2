@@ -13,6 +13,10 @@ export interface FolderItem {
   tenant_id: string
   name: string
   parent_id: string | null
+  abbreviation?: string | null
+  is_physical_location?: boolean
+  retention_months?: number | null
+  state_id?: string | null
   created_at: string
 }
 
@@ -24,6 +28,31 @@ export interface DocumentItem {
   size_bytes: number
   source: 'local' | 'google_drive' | 'external_dms'
   folder_id: string | null
+  state_id?: string | null
+  retention_months?: number | null
+  physical_location?: string | null
+  created_at: string
+}
+
+export interface WorkflowStateItem {
+  id: string
+  name: string
+  color: string
+  sequence: number
+  applies_to: string
+}
+
+export interface WorkflowTransitionItem {
+  id: string
+  from_state_id: string
+  to_state_id: string
+}
+
+export interface BackupItem {
+  id: string
+  backup_type: string
+  size_bytes: number
+  status: string
   created_at: string
 }
 
@@ -202,6 +231,66 @@ export const api = {
     return request<UserItem>(
       '/api/v1/users',
       { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  listWorkflowStates(token: string) {
+    return request<WorkflowStateItem[]>('/api/v1/workflow/states', {}, token)
+  },
+
+  createWorkflowState(
+    token: string,
+    payload: { name: string; color: string; sequence: number; applies_to: string }
+  ) {
+    return request<WorkflowStateItem>(
+      '/api/v1/workflow/states',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  listWorkflowTransitions(token: string) {
+    return request<WorkflowTransitionItem[]>('/api/v1/workflow/transitions', {}, token)
+  },
+
+  createWorkflowTransition(
+    token: string,
+    payload: { from_state_id: string; to_state_id: string }
+  ) {
+    return request<WorkflowTransitionItem>(
+      '/api/v1/workflow/transitions',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  updateDocumentState(token: string, documentId: string, stateId: string) {
+    return request<DocumentItem>(
+      `/api/v1/documents/${documentId}/state`,
+      { method: 'POST', body: JSON.stringify({ state_id: stateId }) },
+      token
+    )
+  },
+
+  importStructure(token: string, file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    return request<{ created_folders: number }>(
+      '/api/v1/import/structure',
+      { method: 'POST', body: form },
+      token
+    )
+  },
+
+  listBackups(token: string) {
+    return request<BackupItem[]>('/api/v1/backups', {}, token)
+  },
+
+  createBackup(token: string, backupType = 'full') {
+    return request<BackupItem>(
+      `/api/v1/backups?backup_type=${encodeURIComponent(backupType)}`,
+      { method: 'POST' },
       token
     )
   },

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Activity,
   Cloud,
+  Database,
+  FileSpreadsheet,
   GitBranch,
   Layers,
   LayoutDashboard,
@@ -13,20 +16,34 @@ import {
   api,
   AuditLogItem,
   AuthResponse,
+  BackupItem,
   DocumentItem,
   FolderItem,
   IntegrationItem,
   UserItem,
+  WorkflowStateItem,
+  WorkflowTransitionItem,
 } from './api/client'
 import { AuthScreen } from './components/AuthScreen'
+import { BackupsAndGuideView } from './components/BackupsAndGuideView'
 import { DashboardView } from './components/DashboardView'
 import { DocumentPreviewModal } from './components/DocumentPreviewModal'
 import { HierarchyView } from './components/HierarchyView'
 import { IntegrationsView } from './components/IntegrationsView'
+import { ReportsAndImportView } from './components/ReportsAndImportView'
 import { SemanticSearchView } from './components/SemanticSearchView'
 import { UsersAuditView } from './components/UsersAuditView'
+import { WorkflowView } from './components/WorkflowView'
 
-type NavTab = 'dashboard' | 'hierarchy' | 'search' | 'integrations' | 'team'
+type NavTab =
+  | 'dashboard'
+  | 'hierarchy'
+  | 'workflow'
+  | 'search'
+  | 'integrations'
+  | 'reports'
+  | 'team'
+  | 'backups'
 
 const THEMES = {
   cyberpunk: { primary: '#a855f7', secondary: '#6366f1', bg: 'rgba(168, 85, 247, 0.15)' },
@@ -46,6 +63,9 @@ export default function App() {
   const [integrations, setIntegrations] = useState<IntegrationItem[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [users, setUsers] = useState<UserItem[]>([])
+  const [wfStates, setWfStates] = useState<WorkflowStateItem[]>([])
+  const [wfTransitions, setWfTransitions] = useState<WorkflowTransitionItem[]>([])
+  const [backups, setBackups] = useState<BackupItem[]>([])
 
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -53,21 +73,27 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     if (!session) return
-    const [f, d, ints] = await Promise.all([
+    const [f, d, ints, states, trans] = await Promise.all([
       api.listFolders(session.access_token),
       api.listDocuments(session.access_token),
       api.listIntegrations(session.access_token),
+      api.listWorkflowStates(session.access_token),
+      api.listWorkflowTransitions(session.access_token),
     ])
     setFolders(f)
     setDocuments(d)
     setIntegrations(ints)
+    setWfStates(states)
+    setWfTransitions(trans)
     if (session.role === 'admin') {
-      const [logs, team] = await Promise.all([
+      const [logs, team, bks] = await Promise.all([
         api.listAuditLogs(session.access_token),
         api.listUsers(session.access_token),
+        api.listBackups(session.access_token),
       ])
       setAuditLogs(logs)
       setUsers(team)
+      setBackups(bks)
     }
   }, [session])
 
@@ -152,9 +178,12 @@ export default function App() {
           [
             ['dashboard', 'Dashboard', LayoutDashboard],
             ['hierarchy', 'Jerarquías & Docs', GitBranch],
+            ['workflow', 'Workflow', Activity],
             ['search', 'Búsqueda IA', Search],
             ['integrations', 'Drive & DMS', Cloud],
+            ['reports', 'Importar & Reportes', FileSpreadsheet],
             ['team', 'Equipo & Auditoría', Users],
+            ['backups', 'Backups & Guía', Database],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -268,9 +297,63 @@ export default function App() {
             tenantSlug={tenantSlug}
             folders={folders}
             documents={documents}
+            workflowStates={wfStates}
             canEdit={canEdit}
             onUpdated={refreshAll}
             onPreview={setPreviewDoc}
+            onNotify={(m) => {
+              setError(null)
+              setNotice(m)
+            }}
+            onError={(m) => {
+              setNotice(null)
+              setError(m)
+            }}
+          />
+        )}
+
+        {tab === 'workflow' && (
+          <WorkflowView
+            token={session.access_token}
+            isAdmin={session.role === 'admin'}
+            states={wfStates}
+            transitions={wfTransitions}
+            onUpdated={refreshAll}
+            onNotify={(m) => {
+              setError(null)
+              setNotice(m)
+            }}
+            onError={(m) => {
+              setNotice(null)
+              setError(m)
+            }}
+          />
+        )}
+
+        {tab === 'reports' && (
+          <ReportsAndImportView
+            token={session.access_token}
+            canEdit={canEdit}
+            documents={documents}
+            states={wfStates}
+            onUpdated={refreshAll}
+            onNotify={(m) => {
+              setError(null)
+              setNotice(m)
+            }}
+            onError={(m) => {
+              setNotice(null)
+              setError(m)
+            }}
+          />
+        )}
+
+        {tab === 'backups' && (
+          <BackupsAndGuideView
+            token={session.access_token}
+            isAdmin={session.role === 'admin'}
+            backups={backups}
+            onUpdated={refreshAll}
             onNotify={(m) => {
               setError(null)
               setNotice(m)

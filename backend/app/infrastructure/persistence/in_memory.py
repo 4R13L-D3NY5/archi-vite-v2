@@ -5,6 +5,7 @@ from uuid import UUID
 
 from app.domain.entities import (
     AuditLog,
+    BackupRecord,
     Document,
     DocumentChunk,
     DocumentSource,
@@ -13,6 +14,8 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WorkflowState,
+    WorkflowTransition,
 )
 
 
@@ -188,3 +191,42 @@ class InMemoryVectorStore:
                 )
         scored.sort(key=lambda r: r.score, reverse=True)
         return scored[:limit]
+
+
+class InMemoryWorkflowRepository:
+    """In-memory WorkflowRepositoryPort."""
+
+    def __init__(self) -> None:
+        self._states: dict[UUID, WorkflowState] = {}
+        self._transitions: dict[UUID, WorkflowTransition] = {}
+
+    def save_state(self, state: WorkflowState) -> WorkflowState:
+        self._states[state.id] = state
+        return state
+
+    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
+        return sorted(
+            [s for s in self._states.values() if s.tenant_id == tenant_id],
+            key=lambda s: s.sequence,
+        )
+
+    def save_transition(self, transition: WorkflowTransition) -> WorkflowTransition:
+        self._transitions[transition.id] = transition
+        return transition
+
+    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
+        return [t for t in self._transitions.values() if t.tenant_id == tenant_id]
+
+
+class InMemoryBackupRepository:
+    """In-memory BackupRepositoryPort."""
+
+    def __init__(self) -> None:
+        self._items: list[BackupRecord] = []
+
+    def save(self, record: BackupRecord) -> BackupRecord:
+        self._items.append(record)
+        return record
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[BackupRecord]:
+        return [r for r in reversed(self._items) if r.tenant_id == tenant_id]

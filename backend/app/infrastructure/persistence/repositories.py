@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.entities import (
     AuditLog,
+    BackupRecord,
     Document,
     DocumentChunk,
     DocumentSource,
@@ -16,15 +17,20 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WorkflowState,
+    WorkflowTransition,
 )
 from app.infrastructure.persistence.models import (
     AuditLogModel,
+    BackupRecordModel,
     DocumentChunkModel,
     DocumentModel,
     FolderModel,
     IntegrationConnectionModel,
     TenantModel,
     UserModel,
+    WorkflowStateModel,
+    WorkflowTransitionModel,
 )
 
 
@@ -127,6 +133,10 @@ class SqlAlchemyFolderRepository:
             tenant_id=row.tenant_id,
             name=row.name,
             parent_id=row.parent_id,
+            abbreviation=row.abbreviation,
+            is_physical_location=row.is_physical_location,
+            retention_months=row.retention_months,
+            state_id=row.state_id,
             created_at=row.created_at,
         )
 
@@ -136,6 +146,10 @@ class SqlAlchemyFolderRepository:
             tenant_id=folder.tenant_id,
             name=folder.name,
             parent_id=folder.parent_id,
+            abbreviation=folder.abbreviation,
+            is_physical_location=folder.is_physical_location,
+            retention_months=folder.retention_months,
+            state_id=folder.state_id,
             created_at=folder.created_at,
         )
         self._session.add(row)
@@ -178,25 +192,40 @@ class SqlAlchemyDocumentRepository:
             size_bytes=row.size_bytes,
             source=DocumentSource(row.source),
             external_id=row.external_id,
+            state_id=row.state_id,
+            retention_months=row.retention_months,
+            physical_location=row.physical_location,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
 
     def save(self, document: Document) -> Document:
-        row = DocumentModel(
-            id=document.id,
-            tenant_id=document.tenant_id,
-            folder_id=document.folder_id,
-            title=document.title,
-            mime_type=document.mime_type,
-            storage_key=document.storage_key,
-            size_bytes=document.size_bytes,
-            source=document.source.value,
-            external_id=document.external_id,
-            created_at=document.created_at,
-            updated_at=document.updated_at,
-        )
-        self._session.add(row)
+        row = self._session.get(DocumentModel, document.id)
+        if row is None:
+            row = DocumentModel(
+                id=document.id,
+                tenant_id=document.tenant_id,
+                folder_id=document.folder_id,
+                title=document.title,
+                mime_type=document.mime_type,
+                storage_key=document.storage_key,
+                size_bytes=document.size_bytes,
+                source=document.source.value,
+                external_id=document.external_id,
+                state_id=document.state_id,
+                retention_months=document.retention_months,
+                physical_location=document.physical_location,
+                created_at=document.created_at,
+                updated_at=document.updated_at,
+            )
+            self._session.add(row)
+        else:
+            row.folder_id = document.folder_id
+            row.title = document.title
+            row.state_id = document.state_id
+            row.retention_months = document.retention_months
+            row.physical_location = document.physical_location
+            row.updated_at = document.updated_at
         self._session.commit()
         self._session.refresh(row)
         return self._to_domain(row)
@@ -387,3 +416,118 @@ class SqlAlchemyVectorStore:
             )
             for row in rows
         ]
+
+
+class SqlAlchemyWorkflowRepository:
+    """PostgreSQL adapter for WorkflowRepositoryPort."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    @staticmethod
+    def _state_to_domain(row: WorkflowStateModel) -> WorkflowState:
+        return WorkflowState(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            name=row.name,
+            color=row.color,
+            sequence=row.sequence,
+            applies_to=row.applies_to,
+            created_at=row.created_at,
+        )
+
+    @staticmethod
+    def _trans_to_domain(row: WorkflowTransitionModel) -> WorkflowTransition:
+        return WorkflowTransition(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            from_state_id=row.from_state_id,
+            to_state_id=row.to_state_id,
+            created_at=row.created_at,
+        )
+
+    def save_state(self, state: WorkflowState) -> WorkflowState:
+        row = WorkflowStateModel(
+            id=state.id,
+            tenant_id=state.tenant_id,
+            name=state.name,
+            color=state.color,
+            sequence=state.sequence,
+            applies_to=state.applies_to,
+            created_at=state.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._state_to_domain(row)
+
+    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
+        rows = self._session.scalars(
+            select(WorkflowStateModel)
+            .where(WorkflowStateModel.tenant_id == tenant_id)
+            .order_by(WorkflowStateModel.sequence.asc())
+        ).all()
+        return [self._state_to_domain(r) for r in rows]
+
+    def save_transition(self, transition: WorkflowTransition) -> WorkflowTransition:
+        row = WorkflowTransitionModel(
+            id=transition.id,
+            tenant_id=transition.tenant_id,
+            from_state_id=transition.from_state_id,
+            to_state_id=transition.to_state_id,
+            created_at=transition.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._trans_to_domain(row)
+
+    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
+        rows = self._session.scalars(
+            select(WorkflowTransitionModel).where(
+                WorkflowTransitionModel.tenant_id == tenant_id
+            )
+        ).all()
+        return [self._trans_to_domain(r) for r in rows]
+
+
+class SqlAlchemyBackupRepository:
+    """PostgreSQL adapter for BackupRepositoryPort."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(row: BackupRecordModel) -> BackupRecord:
+        return BackupRecord(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            backup_type=row.backup_type,
+            storage_key=row.storage_key,
+            size_bytes=row.size_bytes,
+            status=row.status,
+            created_at=row.created_at,
+        )
+
+    def save(self, record: BackupRecord) -> BackupRecord:
+        row = BackupRecordModel(
+            id=record.id,
+            tenant_id=record.tenant_id,
+            backup_type=record.backup_type,
+            storage_key=record.storage_key,
+            size_bytes=record.size_bytes,
+            status=record.status,
+            created_at=record.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._to_domain(row)
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[BackupRecord]:
+        rows = self._session.scalars(
+            select(BackupRecordModel)
+            .where(BackupRecordModel.tenant_id == tenant_id)
+            .order_by(BackupRecordModel.created_at.desc())
+        ).all()
+        return [self._to_domain(r) for r in rows]

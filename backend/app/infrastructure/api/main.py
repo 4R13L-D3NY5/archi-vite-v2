@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.application.ports import (
     AuditRepositoryPort,
+    BackupRepositoryPort,
     DmsProviderPort,
     DocumentRepositoryPort,
     EmbeddingPort,
@@ -23,6 +24,11 @@ from app.application.ports import (
     TokenPayload,
     UserRepositoryPort,
     VectorStorePort,
+    WorkflowRepositoryPort,
+)
+from app.application.use_cases.admin_tools import (
+    CreateBackupUseCase,
+    ImportHierarchyUseCase,
 )
 from app.application.use_cases.ai import (
     IndexDocumentUseCase,
@@ -50,14 +56,24 @@ from app.application.use_cases.integrations import (
     SyncDmsCommand,
     SyncDmsDocumentsUseCase,
 )
+from app.application.use_cases.workflow import (
+    CreateStateCommand,
+    CreateTransitionCommand,
+    CreateWorkflowStateUseCase,
+    CreateWorkflowTransitionUseCase,
+    TransitionDocumentStateUseCase,
+)
 from app.domain.entities import (
     AuditLog,
+    BackupRecord,
     Document,
     DocumentSource,
     Folder,
     IntegrationConnection,
     Role,
     User,
+    WorkflowState,
+    WorkflowTransition,
 )
 from app.domain.exceptions import (
     DuplicateEntityError,
@@ -74,12 +90,14 @@ from app.infrastructure.dms.webdav_dms_adapter import WebDavDmsAdapter
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.repositories import (
     SqlAlchemyAuditRepository,
+    SqlAlchemyBackupRepository,
     SqlAlchemyDocumentRepository,
     SqlAlchemyFolderRepository,
     SqlAlchemyIntegrationRepository,
     SqlAlchemyTenantRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyVectorStore,
+    SqlAlchemyWorkflowRepository,
 )
 from app.infrastructure.security.auth_adapters import (
     BcryptPasswordHasher,
@@ -152,6 +170,14 @@ def get_job_queue() -> JobQueuePort:
     return RedisJobQueue(settings.redis_url)
 
 
+def get_workflow_repo(db: Session = Depends(get_db)) -> WorkflowRepositoryPort:
+    return SqlAlchemyWorkflowRepository(db)
+
+
+def get_backup_repo(db: Session = Depends(get_db)) -> BackupRepositoryPort:
+    return SqlAlchemyBackupRepository(db)
+
+
 def get_storage() -> StoragePort:
     return LocalStorageAdapter(settings.storage_base_path)
 
@@ -195,6 +221,9 @@ class DocumentResponse(BaseModel):
     size_bytes: int
     source: DocumentSource
     folder_id: UUID | None
+    state_id: UUID | None = None
+    retention_months: int | None = None
+    physical_location: str | None = None
     created_at: datetime
 
     @classmethod
@@ -207,6 +236,9 @@ class DocumentResponse(BaseModel):
             size_bytes=doc.size_bytes,
             source=doc.source,
             folder_id=doc.folder_id,
+            state_id=doc.state_id,
+            retention_months=doc.retention_months,
+            physical_location=doc.physical_location,
             created_at=doc.created_at,
         )
 
@@ -567,6 +599,9 @@ def semantic_search(
 class FolderCreateRequest(BaseModel):
     name: str
     parent_id: UUID | None = None
+    abbreviation: str | None = None
+    is_physical_location: bool = False
+    retention_months: int | None = None
 
 
 class FolderResponse(BaseModel):
@@ -574,6 +609,10 @@ class FolderResponse(BaseModel):
     tenant_id: UUID
     name: str
     parent_id: UUID | None
+    abbreviation: str | None = None
+    is_physical_location: bool = False
+    retention_months: int | None = None
+    state_id: UUID | None = None
     created_at: datetime
 
     @classmethod
@@ -583,6 +622,10 @@ class FolderResponse(BaseModel):
             tenant_id=folder.tenant_id,
             name=folder.name,
             parent_id=folder.parent_id,
+            abbreviation=folder.abbreviation,
+            is_physical_location=folder.is_physical_location,
+            retention_months=folder.retention_months,
+            state_id=folder.state_id,
             created_at=folder.created_at,
         )
 
@@ -613,6 +656,9 @@ def create_folder(
                 actor_role=actor.role,
                 name=payload.name,
                 parent_id=payload.parent_id,
+                abbreviation=payload.abbreviation,
+                is_physical_location=payload.is_physical_location,
+                retention_months=payload.retention_months,
             )
         )
     except UnauthorizedActionError as exc:
@@ -707,3 +753,237 @@ def create_user(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return UserResponse.from_domain(user)
+
+
+class WorkflowStateRequest(BaseModel):
+    name: str
+    color: str = "#a855f7"
+    sequence: int = 1
+    applies_to: str = "both"
+
+
+class WorkflowStateResponse(BaseModel):
+    id: UUID
+    name: str
+    color: str
+    sequence: int
+    applies_to: str
+
+    @classmethod
+    def from_domain(cls, state: WorkflowState) -> "WorkflowStateResponse":
+        return cls(
+            id=state.id,
+            name=state.name,
+            color=state.color,
+            sequence=state.sequence,
+            applies_to=state.applies_to,
+        )
+
+
+class WorkflowTransitionRequest(BaseModel):
+    from_state_id: UUID
+    to_state_id: UUID
+
+
+class WorkflowTransitionResponse(BaseModel):
+    id: UUID
+    from_state_id: UUID
+    to_state_id: UUID
+
+    @classmethod
+    def from_domain(cls, t: WorkflowTransition) -> "WorkflowTransitionResponse":
+        return cls(id=t.id, from_state_id=t.from_state_id, to_state_id=t.to_state_id)
+
+
+class DocumentStateUpdateRequest(BaseModel):
+    state_id: UUID
+
+
+@app.get("/api/v1/workflow/states", response_model=list[WorkflowStateResponse])
+def list_workflow_states(
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> list[WorkflowStateResponse]:
+    return [WorkflowStateResponse.from_domain(s) for s in workflow_repo.list_states(actor.tenant_id)]
+
+
+@app.post("/api/v1/workflow/states", response_model=WorkflowStateResponse, status_code=201)
+def create_workflow_state(
+    payload: WorkflowStateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> WorkflowStateResponse:
+    use_case = CreateWorkflowStateUseCase(workflow_repo)
+    try:
+        state = use_case.execute(
+            CreateStateCommand(
+                tenant_id=actor.tenant_id,
+                actor_role=actor.role,
+                name=payload.name,
+                color=payload.color,
+                sequence=payload.sequence,
+                applies_to=payload.applies_to,
+            )
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return WorkflowStateResponse.from_domain(state)
+
+
+@app.get("/api/v1/workflow/transitions", response_model=list[WorkflowTransitionResponse])
+def list_workflow_transitions(
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> list[WorkflowTransitionResponse]:
+    return [
+        WorkflowTransitionResponse.from_domain(t)
+        for t in workflow_repo.list_transitions(actor.tenant_id)
+    ]
+
+
+@app.post("/api/v1/workflow/transitions", response_model=WorkflowTransitionResponse, status_code=201)
+def create_workflow_transition(
+    payload: WorkflowTransitionRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> WorkflowTransitionResponse:
+    use_case = CreateWorkflowTransitionUseCase(workflow_repo)
+    try:
+        t = use_case.execute(
+            CreateTransitionCommand(
+                tenant_id=actor.tenant_id,
+                actor_role=actor.role,
+                from_state_id=payload.from_state_id,
+                to_state_id=payload.to_state_id,
+            )
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return WorkflowTransitionResponse.from_domain(t)
+
+
+@app.post("/api/v1/documents/{document_id}/state", response_model=DocumentResponse)
+def update_document_state(
+    document_id: UUID,
+    payload: DocumentStateUpdateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> DocumentResponse:
+    use_case = TransitionDocumentStateUseCase(document_repo, workflow_repo, audit_repo)
+    try:
+        doc = use_case.execute(
+            tenant_id=actor.tenant_id,
+            actor_user_id=actor.user_id,
+            actor_role=actor.role,
+            document_id=document_id,
+            target_state_id=payload.state_id,
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return DocumentResponse.from_domain(doc)
+
+
+@app.post("/api/v1/import/structure")
+async def import_structure(
+    actor: TokenPayload = Depends(get_current_actor),
+    file: UploadFile = File(...),
+    folder_repo: FolderRepositoryPort = Depends(get_folder_repo),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> dict[str, int]:
+    """Import folder hierarchy from an Excel (.xlsx) or CSV file."""
+    content = await file.read()
+    use_case = ImportHierarchyUseCase(folder_repo, audit_repo)
+    try:
+        created = use_case.execute(
+            tenant_id=actor.tenant_id,
+            actor_user_id=actor.user_id,
+            actor_role=actor.role,
+            filename=file.filename or "import.csv",
+            content=content,
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"created_folders": created}
+
+
+@app.get("/api/v1/reports/documents", response_model=list[DocumentResponse])
+def report_documents(
+    actor: TokenPayload = Depends(get_current_actor),
+    source: DocumentSource | None = None,
+    state_id: UUID | None = None,
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+) -> list[DocumentResponse]:
+    """Parameterized document report filtered by source and/or workflow state."""
+    docs = document_repo.list_by_tenant(actor.tenant_id)
+    filtered = [
+        d
+        for d in docs
+        if (source is None or d.source == source)
+        and (state_id is None or d.state_id == state_id)
+    ]
+    return [DocumentResponse.from_domain(d) for d in filtered]
+
+
+class BackupResponse(BaseModel):
+    id: UUID
+    backup_type: str
+    size_bytes: int
+    status: str
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, rec: BackupRecord) -> "BackupResponse":
+        return cls(
+            id=rec.id,
+            backup_type=rec.backup_type,
+            size_bytes=rec.size_bytes,
+            status=rec.status,
+            created_at=rec.created_at,
+        )
+
+
+@app.get("/api/v1/backups", response_model=list[BackupResponse])
+def list_backups(
+    actor: TokenPayload = Depends(get_current_actor),
+    backup_repo: BackupRepositoryPort = Depends(get_backup_repo),
+) -> list[BackupResponse]:
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can view backups.")
+    return [BackupResponse.from_domain(b) for b in backup_repo.list_by_tenant(actor.tenant_id)]
+
+
+@app.post("/api/v1/backups", response_model=BackupResponse, status_code=201)
+def create_backup(
+    backup_type: str = "full",
+    actor: TokenPayload = Depends(get_current_actor),
+    folder_repo: FolderRepositoryPort = Depends(get_folder_repo),
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+    backup_repo: BackupRepositoryPort = Depends(get_backup_repo),
+    storage: StoragePort = Depends(get_storage),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> BackupResponse:
+    use_case = CreateBackupUseCase(
+        folder_repo, document_repo, backup_repo, storage, audit_repo
+    )
+    try:
+        rec = use_case.execute(
+            tenant_id=actor.tenant_id,
+            actor_user_id=actor.user_id,
+            actor_role=actor.role,
+            backup_type=backup_type,
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return BackupResponse.from_domain(rec)

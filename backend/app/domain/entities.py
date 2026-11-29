@@ -120,6 +120,47 @@ class SearchResult:
     score: float
 
 
+@dataclass(frozen=True)
+class WorkflowState:
+    """Tenant-scoped lifecycle state for folders or documents."""
+
+    tenant_id: UUID
+    name: str
+    color: str = "#a855f7"
+    sequence: int = 1
+    applies_to: str = "both"
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValidationError("Workflow state name cannot be empty.")
+
+
+@dataclass(frozen=True)
+class WorkflowTransition:
+    """Allowed directed transition between two workflow states."""
+
+    tenant_id: UUID
+    from_state_id: UUID
+    to_state_id: UUID
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+
+@dataclass(frozen=True)
+class BackupRecord:
+    """Tenant backup snapshot metadata."""
+
+    tenant_id: UUID
+    backup_type: str
+    storage_key: str
+    size_bytes: int
+    status: str = "completed"
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+
 @dataclass
 class Folder:
     """Hierarchical container for documents inside a tenant."""
@@ -127,6 +168,10 @@ class Folder:
     tenant_id: UUID
     name: str
     parent_id: UUID | None = None
+    abbreviation: str | None = None
+    is_physical_location: bool = False
+    retention_months: int | None = None
+    state_id: UUID | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=_utc_now)
 
@@ -147,6 +192,9 @@ class Document:
     source: DocumentSource = DocumentSource.LOCAL
     external_id: str | None = None
     folder_id: UUID | None = None
+    state_id: UUID | None = None
+    retention_months: int | None = None
+    physical_location: str | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=_utc_now)
     updated_at: datetime = field(default_factory=_utc_now)

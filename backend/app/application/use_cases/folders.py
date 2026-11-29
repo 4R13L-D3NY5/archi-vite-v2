@@ -17,6 +17,9 @@ class CreateFolderCommand:
     actor_role: Role
     name: str
     parent_id: UUID | None = None
+    abbreviation: str | None = None
+    is_physical_location: bool = False
+    retention_months: int | None = None
 
 
 class CreateFolderUseCase:
@@ -49,6 +52,9 @@ class CreateFolderUseCase:
                 tenant_id=command.tenant_id,
                 name=command.name.strip(),
                 parent_id=command.parent_id,
+                abbreviation=command.abbreviation,
+                is_physical_location=command.is_physical_location,
+                retention_months=command.retention_months,
             )
         )
         if self._audit_repo is not None:

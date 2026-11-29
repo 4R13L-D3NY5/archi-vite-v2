@@ -14,13 +14,14 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { api, DocumentItem, FolderItem } from '../api/client'
+import { api, DocumentItem, FolderItem, WorkflowStateItem } from '../api/client'
 
 interface HierarchyViewProps {
   token: string
   tenantSlug: string
   folders: FolderItem[]
   documents: DocumentItem[]
+  workflowStates: WorkflowStateItem[]
   canEdit: boolean
   onUpdated: () => Promise<void>
   onPreview: (doc: DocumentItem) => void
@@ -62,6 +63,7 @@ export function HierarchyView({
   tenantSlug,
   folders,
   documents,
+  workflowStates,
   canEdit,
   onUpdated,
   onPreview,
@@ -347,6 +349,34 @@ export function HierarchyView({
             <div style={{ fontSize: 12, color: '#8f9cae' }}>
               Subido: {new Date(selectedDoc.created_at).toLocaleString()}
             </div>
+            {workflowStates.length > 0 && canEdit && (
+              <div>
+                <label style={{ display: 'block', fontSize: 11, color: '#8f9cae', marginBottom: 4 }}>
+                  Estado Workflow
+                </label>
+                <select
+                  className="input-dark"
+                  style={{ padding: '7px 10px', fontSize: 13 }}
+                  value={selectedDoc.state_id || ''}
+                  onChange={async (e) => {
+                    if (!e.target.value) return
+                    try {
+                      const updated = await api.updateDocumentState(token, selectedDoc.id, e.target.value)
+                      setSelectedDoc(updated)
+                      await onUpdated()
+                      onNotify('Estado de workflow actualizado.')
+                    } catch (err) {
+                      onError(err instanceof Error ? err.message : 'Error al cambiar estado')
+                    }
+                  }}
+                >
+                  <option value="">Sin estado...</option>
+                  {workflowStates.map((s) => (
+                    <option key={s.id} value={s.id}>{s.sequence}. {s.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="button"
               className="btn-primary"
