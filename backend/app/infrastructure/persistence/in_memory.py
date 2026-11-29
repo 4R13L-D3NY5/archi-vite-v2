@@ -58,6 +58,9 @@ class InMemoryUserRepository:
             return None
         return user
 
+    def list_by_tenant(self, tenant_id: UUID) -> list[User]:
+        return [u for u in self._by_id.values() if u.tenant_id == tenant_id]
+
 
 class InMemoryDocumentRepository:
     """In-memory store for Document entities."""
@@ -101,6 +104,9 @@ class InMemoryFolderRepository:
         if folder is None or folder.tenant_id != tenant_id:
             return None
         return folder
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[Folder]:
+        return [f for f in self._items.values() if f.tenant_id == tenant_id]
 
 
 class InMemoryAuditRepository:

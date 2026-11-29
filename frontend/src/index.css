@@ -1,8 +1,24 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
 :root {
+  font-family: 'Outfit', 'Inter', system-ui, sans-serif;
+  line-height: 1.5;
   color-scheme: dark;
-  font-family: Inter, system-ui, -apple-system, sans-serif;
-  background: #0b1120;
-  color: #e2e8f0;
+
+  --primary-glow: #a855f7;
+  --secondary-glow: #6366f1;
+  --primary-glow-bg: rgba(168, 85, 247, 0.15);
+  --secondary-glow-bg: rgba(99, 102, 241, 0.15);
+  --glow-shadow-intensity: rgba(168, 85, 247, 0.3);
+  --glow-shadow-active: rgba(168, 85, 247, 0.6);
+
+  --bg-color-main: #080a0f;
+  --bg-color-panel: rgba(10, 14, 23, 0.72);
+  --bg-color-card: rgba(255, 255, 255, 0.025);
+  --text-color-main: rgba(255, 255, 255, 0.92);
+  --text-color-muted: #8f9cae;
+  --border-color-panel: rgba(255, 255, 255, 0.07);
+  --border-color-card: rgba(255, 255, 255, 0.06);
 }
 
 * {
@@ -12,9 +28,115 @@
 body {
   margin: 0;
   min-height: 100vh;
+  background:
+    radial-gradient(circle at 10% 18%, var(--primary-glow-bg) 0%, transparent 42%),
+    radial-gradient(circle at 90% 82%, var(--secondary-glow-bg) 0%, transparent 42%),
+    var(--bg-color-main);
+  color: var(--text-color-main);
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.01);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--primary-glow-bg);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--glow-shadow-intensity);
+}
+
+.glass-panel {
+  background: var(--bg-color-panel);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-color-panel);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.glass-card {
+  background: var(--bg-color-card);
+  border: 1px solid var(--border-color-card);
+  border-radius: 12px;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.glass-card:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--primary-glow);
+  box-shadow: 0 0 20px var(--glow-shadow-intensity);
+  transform: translateY(-2px);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--primary-glow) 0%, var(--secondary-glow) 100%);
+  border: none;
+  color: #fff;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 15px var(--glow-shadow-intensity);
+  transition: all 0.2s ease;
+}
+.btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px var(--glow-shadow-active);
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-color-main);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.btn-ghost:hover {
+  border-color: var(--primary-glow);
+  background: rgba(168, 85, 247, 0.1);
+}
+
+.input-dark {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.75);
+  color: #fff;
+  outline: none;
+}
+.input-dark:focus {
+  border-color: var(--primary-glow);
+  box-shadow: 0 0 0 2px var(--primary-glow-bg);
+}
+
+.rd3t-link {
+  stroke: var(--primary-glow) !important;
+  stroke-width: 2px !important;
+  stroke-dasharray: 4;
+  animation: dash 35s linear infinite;
+}
+
+@keyframes dash {
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+
+.rd3t-tree-container {
+  background: radial-gradient(circle at center, #10141f 0%, #080a0f 100%) !important;
 }

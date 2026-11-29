@@ -105,6 +105,14 @@ class SqlAlchemyUserRepository:
         )
         return self._to_domain(row) if row else None
 
+    def list_by_tenant(self, tenant_id: UUID) -> list[User]:
+        rows = self._session.scalars(
+            select(UserModel)
+            .where(UserModel.tenant_id == tenant_id)
+            .order_by(UserModel.created_at.asc())
+        ).all()
+        return [self._to_domain(row) for row in rows]
+
 
 class SqlAlchemyFolderRepository:
     """PostgreSQL adapter for FolderRepositoryPort."""
@@ -142,6 +150,14 @@ class SqlAlchemyFolderRepository:
             )
         )
         return self._to_domain(row) if row else None
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[Folder]:
+        rows = self._session.scalars(
+            select(FolderModel)
+            .where(FolderModel.tenant_id == tenant_id)
+            .order_by(FolderModel.created_at.asc())
+        ).all()
+        return [self._to_domain(row) for row in rows]
 
 
 class SqlAlchemyDocumentRepository:

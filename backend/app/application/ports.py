@@ -63,6 +63,9 @@ class UserRepositoryPort(Protocol):
     def get_by_id(self, tenant_id: UUID, user_id: UUID) -> User | None:
         """Fetch a user by ID within a tenant."""
 
+    def list_by_tenant(self, tenant_id: UUID) -> list[User]:
+        """List all users belonging to a tenant."""
+
 
 class AuditRepositoryPort(Protocol):
     """Persistence contract for immutable audit logs."""
@@ -117,6 +120,9 @@ class FolderRepositoryPort(Protocol):
 
     def get_by_id(self, tenant_id: UUID, folder_id: UUID) -> Folder | None:
         """Fetch a folder scoped to a tenant."""
+
+    def list_by_tenant(self, tenant_id: UUID) -> list[Folder]:
+        """List all folders belonging to a tenant."""
 
 
 class StoragePort(Protocol):

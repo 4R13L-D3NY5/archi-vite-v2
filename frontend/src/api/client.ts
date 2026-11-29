@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8001'
+export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8001'
 
 export interface AuthResponse {
   access_token: string
@@ -6,6 +6,14 @@ export interface AuthResponse {
   tenant_id: string
   user_id: string
   role: 'admin' | 'editor' | 'viewer'
+}
+
+export interface FolderItem {
+  id: string
+  tenant_id: string
+  name: string
+  parent_id: string | null
+  created_at: string
 }
 
 export interface DocumentItem {
@@ -51,6 +59,14 @@ export interface AuditLogItem {
   created_at: string
 }
 
+export interface UserItem {
+  id: string
+  email: string
+  role: 'admin' | 'editor' | 'viewer'
+  is_active: boolean
+  created_at: string
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -92,18 +108,43 @@ export const api = {
     })
   },
 
+  listFolders(token: string) {
+    return request<FolderItem[]>('/api/v1/folders', {}, token)
+  },
+
+  createFolder(token: string, name: string, parent_id: string | null) {
+    return request<FolderItem>(
+      '/api/v1/folders',
+      { method: 'POST', body: JSON.stringify({ name, parent_id }) },
+      token
+    )
+  },
+
   listDocuments(token: string) {
     return request<DocumentItem[]>('/api/v1/documents', {}, token)
   },
 
-  uploadDocument(token: string, file: File) {
+  uploadDocument(token: string, file: File, folderId: string | null) {
     const form = new FormData()
     form.append('file', file)
+    if (folderId) {
+      form.append('folder_id', folderId)
+    }
     return request<DocumentItem>(
       '/api/v1/documents',
       { method: 'POST', body: form },
       token
     )
+  },
+
+  async fetchDocumentBlob(token: string, documentId: string): Promise<Blob> {
+    const res = await fetch(`${API_BASE}/api/v1/documents/${documentId}/content`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) {
+      throw new Error(`Unable to load document (${res.status})`)
+    }
+    return res.blob()
   },
 
   indexDocument(token: string, documentId: string) {
@@ -114,7 +155,7 @@ export const api = {
     )
   },
 
-  semanticSearch(token: string, query: string, limit = 5) {
+  semanticSearch(token: string, query: string, limit = 6) {
     return request<SearchResponse>(
       '/api/v1/search',
       { method: 'POST', body: JSON.stringify({ query, limit }) },
@@ -148,5 +189,20 @@ export const api = {
 
   listAuditLogs(token: string) {
     return request<AuditLogItem[]>('/api/v1/audit-logs', {}, token)
+  },
+
+  listUsers(token: string) {
+    return request<UserItem[]>('/api/v1/users', {}, token)
+  },
+
+  createUser(
+    token: string,
+    payload: { email: string; password: string; role: 'admin' | 'editor' | 'viewer' }
+  ) {
+    return request<UserItem>(
+      '/api/v1/users',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
   },
 }

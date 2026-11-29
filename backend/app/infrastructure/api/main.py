@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
@@ -40,6 +40,10 @@ from app.application.use_cases.documents import (
     UploadDocumentCommand,
     UploadDocumentUseCase,
 )
+from app.application.use_cases.folders import (
+    CreateFolderCommand,
+    CreateFolderUseCase,
+)
 from app.application.use_cases.integrations import (
     ConnectDmsCommand,
     ConnectDmsUseCase,
@@ -50,8 +54,10 @@ from app.domain.entities import (
     AuditLog,
     Document,
     DocumentSource,
+    Folder,
     IntegrationConnection,
     Role,
+    User,
 )
 from app.domain.exceptions import (
     DuplicateEntityError,
@@ -556,3 +562,148 @@ def semantic_search(
             for r in res.results
         ],
     )
+
+
+class FolderCreateRequest(BaseModel):
+    name: str
+    parent_id: UUID | None = None
+
+
+class FolderResponse(BaseModel):
+    id: UUID
+    tenant_id: UUID
+    name: str
+    parent_id: UUID | None
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, folder: Folder) -> "FolderResponse":
+        return cls(
+            id=folder.id,
+            tenant_id=folder.tenant_id,
+            name=folder.name,
+            parent_id=folder.parent_id,
+            created_at=folder.created_at,
+        )
+
+
+@app.get("/api/v1/folders", response_model=list[FolderResponse])
+def list_folders(
+    actor: TokenPayload = Depends(get_current_actor),
+    folder_repo: FolderRepositoryPort = Depends(get_folder_repo),
+) -> list[FolderResponse]:
+    """List all folders belonging to the actor's tenant."""
+    return [FolderResponse.from_domain(f) for f in folder_repo.list_by_tenant(actor.tenant_id)]
+
+
+@app.post("/api/v1/folders", response_model=FolderResponse, status_code=201)
+def create_folder(
+    payload: FolderCreateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    folder_repo: FolderRepositoryPort = Depends(get_folder_repo),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> FolderResponse:
+    """Create a folder inside the actor's tenant workspace."""
+    use_case = CreateFolderUseCase(folder_repo=folder_repo, audit_repo=audit_repo)
+    try:
+        folder = use_case.execute(
+            CreateFolderCommand(
+                tenant_id=actor.tenant_id,
+                actor_user_id=actor.user_id,
+                actor_role=actor.role,
+                name=payload.name,
+                parent_id=payload.parent_id,
+            )
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return FolderResponse.from_domain(folder)
+
+
+@app.get("/api/v1/documents/{document_id}/content")
+def get_document_content(
+    document_id: UUID,
+    actor: TokenPayload = Depends(get_current_actor),
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+    storage: StoragePort = Depends(get_storage),
+) -> Response:
+    """Stream raw document bytes for inline preview or download."""
+    doc = document_repo.get_by_id(actor.tenant_id, document_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    try:
+        data = storage.get_object(doc.storage_key)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=doc.mime_type,
+        headers={"Content-Disposition": f'inline; filename="{doc.title}"'},
+    )
+
+
+class UserResponse(BaseModel):
+    id: UUID
+    email: str
+    role: Role
+    is_active: bool
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, user: User) -> "UserResponse":
+        return cls(
+            id=user.id,
+            email=user.email,
+            role=user.role,
+            is_active=user.is_active,
+            created_at=user.created_at,
+        )
+
+
+class CreateUserRequest(BaseModel):
+    email: str
+    password: str
+    role: Role = Role.EDITOR
+
+
+@app.get("/api/v1/users", response_model=list[UserResponse])
+def list_users(
+    actor: TokenPayload = Depends(get_current_actor),
+    user_repo: UserRepositoryPort = Depends(get_user_repo),
+) -> list[UserResponse]:
+    """List users in the tenant (ADMIN only)."""
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can list users.")
+    return [UserResponse.from_domain(u) for u in user_repo.list_by_tenant(actor.tenant_id)]
+
+
+@app.post("/api/v1/users", response_model=UserResponse, status_code=201)
+def create_user(
+    payload: CreateUserRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    user_repo: UserRepositoryPort = Depends(get_user_repo),
+) -> UserResponse:
+    """Create a user inside the tenant (ADMIN only)."""
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can create users.")
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters.")
+    normalized_email = payload.email.strip().lower()
+    if user_repo.get_by_email(actor.tenant_id, normalized_email) is not None:
+        raise HTTPException(status_code=409, detail="User email already exists in tenant.")
+    try:
+        user = user_repo.save(
+            User(
+                tenant_id=actor.tenant_id,
+                email=normalized_email,
+                password_hash=_hasher.hash(payload.password),
+                role=payload.role,
+            )
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return UserResponse.from_domain(user)
