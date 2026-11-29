@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
   Cloud,
   Database,
   FileSpreadsheet,
@@ -31,6 +32,7 @@ import { DocumentPreviewModal } from './components/DocumentPreviewModal'
 import { HierarchyView } from './components/HierarchyView'
 import { IntegrationsView } from './components/IntegrationsView'
 import { ReportsAndImportView } from './components/ReportsAndImportView'
+import { RetentionAlertsView } from './components/RetentionAlertsView'
 import { SemanticSearchView } from './components/SemanticSearchView'
 import { UsersAuditView } from './components/UsersAuditView'
 import { WorkflowView } from './components/WorkflowView'
@@ -39,6 +41,7 @@ type NavTab =
   | 'dashboard'
   | 'hierarchy'
   | 'workflow'
+  | 'alerts'
   | 'search'
   | 'integrations'
   | 'reports'
@@ -179,6 +182,7 @@ export default function App() {
             ['dashboard', 'Dashboard', LayoutDashboard],
             ['hierarchy', 'Jerarquías & Docs', GitBranch],
             ['workflow', 'Workflow', Activity],
+            ['alerts', 'Alertas Retención', AlertTriangle],
             ['search', 'Búsqueda IA', Search],
             ['integrations', 'Drive & DMS', Cloud],
             ['reports', 'Importar & Reportes', FileSpreadsheet],
@@ -328,6 +332,10 @@ export default function App() {
               setError(m)
             }}
           />
+        )}
+
+        {tab === 'alerts' && (
+          <RetentionAlertsView folders={folders} documents={documents} />
         )}
 
         {tab === 'reports' && (

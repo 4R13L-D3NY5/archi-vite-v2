@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useRef, useState } from 'react'
-import Tree, { RawNodeDatum } from 'react-d3-tree'
+import Tree, { CustomNodeElementProps, RawNodeDatum } from 'react-d3-tree'
 import {
   Copy,
   Eye,
@@ -84,6 +84,89 @@ export function HierarchyView({
     () => buildD3Tree(tenantSlug, folders, documents),
     [tenantSlug, folders, documents]
   )
+
+  const renderCustomNode = ({ nodeDatum, toggleNode }: CustomNodeElementProps) => {
+    const nodeId = nodeDatum.attributes?.id as string | undefined
+    const tipo = nodeDatum.attributes?.tipo as string | undefined
+    const isFolder = tipo === 'Carpeta' || tipo === 'Raíz'
+    const isSelected =
+      (tipo === 'Carpeta' && nodeId === selectedFolderId) ||
+      (!isFolder && nodeId === selectedDoc?.id)
+    const borderColor = isSelected ? '#c084fc' : isFolder ? 'rgba(168,85,247,0.45)' : 'rgba(56,189,248,0.45)'
+
+    return (
+      <g>
+        <foreignObject width={230} height={74} x={-115} y={-37}>
+          <div
+            onClick={() => {
+              if (tipo === 'Raíz') {
+                setSelectedFolderId(null)
+              } else if (tipo === 'Carpeta' && nodeId) {
+                setSelectedFolderId(nodeId)
+                toggleNode()
+              } else if (nodeId) {
+                const found = documents.find((d) => d.id === nodeId)
+                if (found) setSelectedDoc(found)
+              }
+            }}
+            style={{
+              width: '100%',
+              height: '100%',
+              padding: '10px 13px',
+              borderRadius: 12,
+              background: '#0a0d17',
+              border: `1.5px solid ${borderColor}`,
+              boxShadow: isSelected ? '0 0 18px rgba(168, 85, 247, 0.45)' : '0 4px 12px rgba(0,0,0,0.4)',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              userSelect: 'none',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
+              {isFolder ? (
+                <FolderIcon size={15} color="#c084fc" style={{ flexShrink: 0 }} />
+              ) : (
+                <FileText size={15} color="#38bdf8" style={{ flexShrink: 0 }} />
+              )}
+              <span
+                style={{
+                  color: '#f8fafc',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {nodeDatum.name}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span
+                style={{
+                  fontSize: 10,
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  background: isFolder ? 'rgba(168,85,247,0.16)' : 'rgba(56,189,248,0.16)',
+                  color: isFolder ? '#d8b4fe' : '#7dd3fc',
+                  fontWeight: 600,
+                }}
+              >
+                {tipo || 'Nodo'}
+              </span>
+              {nodeDatum.children && nodeDatum.children.length > 0 && (
+                <span style={{ fontSize: 10, color: '#8f9cae' }}>
+                  {nodeDatum.children.length} hijos
+                </span>
+              )}
+            </div>
+          </div>
+        </foreignObject>
+      </g>
+    )
+  }
 
   const visibleDocs = useMemo(
     () =>
@@ -235,19 +318,11 @@ export function HierarchyView({
               <Tree
                 data={treeData}
                 orientation="horizontal"
-                translate={{ x: 110, y: 240 }}
+                translate={{ x: 150, y: 240 }}
                 pathFunc="step"
-                nodeSize={{ x: 220, y: 70 }}
-                onNodeClick={(node) => {
-                  const id = node.data.attributes?.id as string | undefined
-                  const tipo = node.data.attributes?.tipo as string | undefined
-                  if (tipo === 'Carpeta' && id) {
-                    setSelectedFolderId(id)
-                  } else if (id && id !== 'root') {
-                    const found = documents.find((d) => d.id === id)
-                    if (found) setSelectedDoc(found)
-                  }
-                }}
+                nodeSize={{ x: 270, y: 96 }}
+                separation={{ siblings: 1.1, nonSiblings: 1.3 }}
+                renderCustomNodeElement={renderCustomNode}
               />
             </div>
           ) : (
