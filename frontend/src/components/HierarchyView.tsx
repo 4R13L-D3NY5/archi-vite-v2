@@ -16,13 +16,14 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { api, DocumentItem, FolderItem, WorkflowStateItem } from '../api/client'
+import { api, DocumentItem, FolderItem, WorkflowItem, WorkflowStateItem } from '../api/client'
 
 interface HierarchyViewProps {
   token: string
   tenantSlug: string
   folders: FolderItem[]
   documents: DocumentItem[]
+  workflows: WorkflowItem[]
   workflowStates: WorkflowStateItem[]
   canEdit: boolean
   onUpdated: () => Promise<void>
@@ -70,6 +71,7 @@ export function HierarchyView({
   tenantSlug,
   folders,
   documents,
+  workflows,
   workflowStates,
   canEdit,
   onUpdated,
@@ -573,9 +575,19 @@ export function HierarchyView({
                   }}
                 >
                   <option value="">Sin estado...</option>
-                  {workflowStates.map((s) => (
-                    <option key={s.id} value={s.id}>{s.sequence}. {s.name}</option>
-                  ))}
+                  {workflows
+                    .filter((w) => w.is_active)
+                    .map((wf) => (
+                      <optgroup key={wf.id} label={wf.name}>
+                        {workflowStates
+                          .filter((s) => s.workflow_id === wf.id)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.sequence}. {s.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
                 </select>
               </div>
             )}

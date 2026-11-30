@@ -120,11 +120,28 @@ class SearchResult:
     score: float
 
 
-@dataclass(frozen=True)
-class WorkflowState:
-    """Tenant-scoped lifecycle state for folders or documents."""
+@dataclass
+class Workflow:
+    """Named lifecycle workflow; multiple workflows can be active per tenant."""
 
     tenant_id: UUID
+    name: str
+    description: str | None = None
+    is_active: bool = True
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValidationError("Workflow name cannot be empty.")
+
+
+@dataclass(frozen=True)
+class WorkflowState:
+    """Tenant-scoped lifecycle state belonging to a specific workflow."""
+
+    tenant_id: UUID
+    workflow_id: UUID
     name: str
     color: str = "#a855f7"
     sequence: int = 1
@@ -139,9 +156,10 @@ class WorkflowState:
 
 @dataclass(frozen=True)
 class WorkflowTransition:
-    """Allowed directed transition between two workflow states."""
+    """Allowed directed transition between two states within a workflow."""
 
     tenant_id: UUID
+    workflow_id: UUID
     from_state_id: UUID
     to_state_id: UUID
     id: UUID = field(default_factory=uuid4)
@@ -171,6 +189,7 @@ class Folder:
     abbreviation: str | None = None
     is_physical_location: bool = False
     retention_months: int | None = None
+    workflow_id: UUID | None = None
     state_id: UUID | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=_utc_now)
@@ -192,6 +211,7 @@ class Document:
     source: DocumentSource = DocumentSource.LOCAL
     external_id: str | None = None
     folder_id: UUID | None = None
+    workflow_id: UUID | None = None
     state_id: UUID | None = None
     retention_months: int | None = None
     physical_location: str | None = None

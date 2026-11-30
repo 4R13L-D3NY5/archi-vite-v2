@@ -28,14 +28,23 @@ export interface DocumentItem {
   size_bytes: number
   source: 'local' | 'google_drive' | 'external_dms'
   folder_id: string | null
+  workflow_id?: string | null
   state_id?: string | null
   retention_months?: number | null
   physical_location?: string | null
   created_at: string
 }
 
+export interface WorkflowItem {
+  id: string
+  name: string
+  description: string | null
+  is_active: boolean
+}
+
 export interface WorkflowStateItem {
   id: string
+  workflow_id: string
   name: string
   color: string
   sequence: number
@@ -44,6 +53,7 @@ export interface WorkflowStateItem {
 
 export interface WorkflowTransitionItem {
   id: string
+  workflow_id: string
   from_state_id: string
   to_state_id: string
 }
@@ -244,13 +254,33 @@ export const api = {
     )
   },
 
+  listWorkflows(token: string) {
+    return request<WorkflowItem[]>('/api/v1/workflows', {}, token)
+  },
+
+  createWorkflow(token: string, payload: { name: string; description?: string; is_active?: boolean }) {
+    return request<WorkflowItem>(
+      '/api/v1/workflows',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  toggleWorkflowActive(token: string, workflowId: string, is_active: boolean) {
+    return request<WorkflowItem>(
+      `/api/v1/workflows/${workflowId}/active`,
+      { method: 'PATCH', body: JSON.stringify({ is_active }) },
+      token
+    )
+  },
+
   listWorkflowStates(token: string) {
     return request<WorkflowStateItem[]>('/api/v1/workflow/states', {}, token)
   },
 
   createWorkflowState(
     token: string,
-    payload: { name: string; color: string; sequence: number; applies_to: string }
+    payload: { workflow_id: string; name: string; color: string; sequence: number; applies_to: string }
   ) {
     return request<WorkflowStateItem>(
       '/api/v1/workflow/states',
@@ -265,7 +295,7 @@ export const api = {
 
   createWorkflowTransition(
     token: string,
-    payload: { from_state_id: string; to_state_id: string }
+    payload: { workflow_id: string; from_state_id: string; to_state_id: string }
   ) {
     return request<WorkflowTransitionItem>(
       '/api/v1/workflow/transitions',

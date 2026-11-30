@@ -22,6 +22,7 @@ import {
   FolderItem,
   IntegrationItem,
   UserItem,
+  WorkflowItem,
   WorkflowStateItem,
   WorkflowTransitionItem,
 } from './api/client'
@@ -76,6 +77,7 @@ export default function App() {
   const [integrations, setIntegrations] = useState<IntegrationItem[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [users, setUsers] = useState<UserItem[]>([])
+  const [workflows, setWorkflows] = useState<WorkflowItem[]>([])
   const [wfStates, setWfStates] = useState<WorkflowStateItem[]>([])
   const [wfTransitions, setWfTransitions] = useState<WorkflowTransitionItem[]>([])
   const [backups, setBackups] = useState<BackupItem[]>([])
@@ -86,16 +88,18 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     if (!session) return
-    const [f, d, ints, states, trans] = await Promise.all([
+    const [f, d, ints, wfs, states, trans] = await Promise.all([
       api.listFolders(session.access_token),
       api.listDocuments(session.access_token),
       api.listIntegrations(session.access_token),
+      api.listWorkflows(session.access_token),
       api.listWorkflowStates(session.access_token),
       api.listWorkflowTransitions(session.access_token),
     ])
     setFolders(f)
     setDocuments(d)
     setIntegrations(ints)
+    setWorkflows(wfs)
     setWfStates(states)
     setWfTransitions(trans)
     if (session.role === 'admin') {
@@ -301,6 +305,7 @@ export default function App() {
             tenantSlug={tenantSlug}
             folders={folders}
             documents={documents}
+            workflows={workflows}
             workflowStates={wfStates}
             canEdit={canEdit}
             onUpdated={refreshAll}
@@ -320,6 +325,7 @@ export default function App() {
           <WorkflowView
             token={session.access_token}
             isAdmin={session.role === 'admin'}
+            workflows={workflows}
             states={wfStates}
             transitions={wfTransitions}
             onUpdated={refreshAll}

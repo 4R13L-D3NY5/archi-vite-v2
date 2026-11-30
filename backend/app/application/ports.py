@@ -16,6 +16,7 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    Workflow,
     WorkflowState,
     WorkflowTransition,
 )
@@ -206,19 +207,34 @@ class JobQueuePort(Protocol):
 
 
 class WorkflowRepositoryPort(Protocol):
-    """Persistence contract for tenant-scoped workflow states and transitions."""
+    """Persistence contract for tenant-scoped workflows, states, and transitions."""
+
+    def save_workflow(self, workflow: Workflow) -> Workflow:
+        """Persist or update a workflow."""
+
+    def list_workflows(
+        self, tenant_id: UUID, only_active: bool = False
+    ) -> list[Workflow]:
+        """List workflows for a tenant."""
+
+    def get_workflow(self, tenant_id: UUID, workflow_id: UUID) -> Workflow | None:
+        """Fetch a workflow scoped to tenant_id."""
 
     def save_state(self, state: WorkflowState) -> WorkflowState:
         """Persist a workflow state."""
 
-    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
-        """List all workflow states for a tenant ordered by sequence."""
+    def list_states(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowState]:
+        """List workflow states for a tenant, optionally filtered by workflow_id."""
 
     def save_transition(self, transition: WorkflowTransition) -> WorkflowTransition:
         """Persist an allowed state transition."""
 
-    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
-        """List all workflow transitions for a tenant."""
+    def list_transitions(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowTransition]:
+        """List workflow transitions for a tenant, optionally filtered by workflow_id."""
 
 
 class BackupRepositoryPort(Protocol):

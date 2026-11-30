@@ -59,8 +59,11 @@ from app.application.use_cases.integrations import (
 from app.application.use_cases.workflow import (
     CreateStateCommand,
     CreateTransitionCommand,
+    CreateWorkflowCommand,
     CreateWorkflowStateUseCase,
     CreateWorkflowTransitionUseCase,
+    CreateWorkflowUseCase,
+    ToggleWorkflowActiveUseCase,
     TransitionDocumentStateUseCase,
 )
 from app.domain.entities import (
@@ -72,6 +75,7 @@ from app.domain.entities import (
     IntegrationConnection,
     Role,
     User,
+    Workflow,
     WorkflowState,
     WorkflowTransition,
 )
@@ -221,6 +225,7 @@ class DocumentResponse(BaseModel):
     size_bytes: int
     source: DocumentSource
     folder_id: UUID | None
+    workflow_id: UUID | None = None
     state_id: UUID | None = None
     retention_months: int | None = None
     physical_location: str | None = None
@@ -236,6 +241,7 @@ class DocumentResponse(BaseModel):
             size_bytes=doc.size_bytes,
             source=doc.source,
             folder_id=doc.folder_id,
+            workflow_id=doc.workflow_id,
             state_id=doc.state_id,
             retention_months=doc.retention_months,
             physical_location=doc.physical_location,
@@ -612,6 +618,7 @@ class FolderResponse(BaseModel):
     abbreviation: str | None = None
     is_physical_location: bool = False
     retention_months: int | None = None
+    workflow_id: UUID | None = None
     state_id: UUID | None = None
     created_at: datetime
 
@@ -625,6 +632,7 @@ class FolderResponse(BaseModel):
             abbreviation=folder.abbreviation,
             is_physical_location=folder.is_physical_location,
             retention_months=folder.retention_months,
+            workflow_id=folder.workflow_id,
             state_id=folder.state_id,
             created_at=folder.created_at,
         )
@@ -755,7 +763,34 @@ def create_user(
     return UserResponse.from_domain(user)
 
 
+class WorkflowCreateRequest(BaseModel):
+    name: str
+    description: str | None = None
+    is_active: bool = True
+
+
+class WorkflowToggleRequest(BaseModel):
+    is_active: bool
+
+
+class WorkflowResponse(BaseModel):
+    id: UUID
+    name: str
+    description: str | None
+    is_active: bool
+
+    @classmethod
+    def from_domain(cls, wf: Workflow) -> "WorkflowResponse":
+        return cls(
+            id=wf.id,
+            name=wf.name,
+            description=wf.description,
+            is_active=wf.is_active,
+        )
+
+
 class WorkflowStateRequest(BaseModel):
+    workflow_id: UUID
     name: str
     color: str = "#a855f7"
     sequence: int = 1
@@ -764,6 +799,7 @@ class WorkflowStateRequest(BaseModel):
 
 class WorkflowStateResponse(BaseModel):
     id: UUID
+    workflow_id: UUID
     name: str
     color: str
     sequence: int
@@ -773,6 +809,7 @@ class WorkflowStateResponse(BaseModel):
     def from_domain(cls, state: WorkflowState) -> "WorkflowStateResponse":
         return cls(
             id=state.id,
+            workflow_id=state.workflow_id,
             name=state.name,
             color=state.color,
             sequence=state.sequence,
@@ -781,30 +818,97 @@ class WorkflowStateResponse(BaseModel):
 
 
 class WorkflowTransitionRequest(BaseModel):
+    workflow_id: UUID
     from_state_id: UUID
     to_state_id: UUID
 
 
 class WorkflowTransitionResponse(BaseModel):
     id: UUID
+    workflow_id: UUID
     from_state_id: UUID
     to_state_id: UUID
 
     @classmethod
     def from_domain(cls, t: WorkflowTransition) -> "WorkflowTransitionResponse":
-        return cls(id=t.id, from_state_id=t.from_state_id, to_state_id=t.to_state_id)
+        return cls(
+            id=t.id,
+            workflow_id=t.workflow_id,
+            from_state_id=t.from_state_id,
+            to_state_id=t.to_state_id,
+        )
 
 
 class DocumentStateUpdateRequest(BaseModel):
     state_id: UUID
 
 
+@app.get("/api/v1/workflows", response_model=list[WorkflowResponse])
+def list_workflows(
+    only_active: bool = False,
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> list[WorkflowResponse]:
+    """List workflows for the tenant; multiple workflows can be active concurrently."""
+    return [
+        WorkflowResponse.from_domain(w)
+        for w in workflow_repo.list_workflows(actor.tenant_id, only_active=only_active)
+    ]
+
+
+@app.post("/api/v1/workflows", response_model=WorkflowResponse, status_code=201)
+def create_workflow(
+    payload: WorkflowCreateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> WorkflowResponse:
+    """Create a named workflow (ADMIN only)."""
+    use_case = CreateWorkflowUseCase(workflow_repo)
+    try:
+        wf = use_case.execute(
+            CreateWorkflowCommand(
+                tenant_id=actor.tenant_id,
+                actor_role=actor.role,
+                name=payload.name,
+                description=payload.description,
+                is_active=payload.is_active,
+            )
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return WorkflowResponse.from_domain(wf)
+
+
+@app.patch("/api/v1/workflows/{workflow_id}/active", response_model=WorkflowResponse)
+def toggle_workflow_active(
+    workflow_id: UUID,
+    payload: WorkflowToggleRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
+) -> WorkflowResponse:
+    """Activate or deactivate a workflow (ADMIN only)."""
+    use_case = ToggleWorkflowActiveUseCase(workflow_repo)
+    try:
+        wf = use_case.execute(actor.tenant_id, actor.role, workflow_id, payload.is_active)
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return WorkflowResponse.from_domain(wf)
+
+
 @app.get("/api/v1/workflow/states", response_model=list[WorkflowStateResponse])
 def list_workflow_states(
+    workflow_id: UUID | None = None,
     actor: TokenPayload = Depends(get_current_actor),
     workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
 ) -> list[WorkflowStateResponse]:
-    return [WorkflowStateResponse.from_domain(s) for s in workflow_repo.list_states(actor.tenant_id)]
+    return [
+        WorkflowStateResponse.from_domain(s)
+        for s in workflow_repo.list_states(actor.tenant_id, workflow_id=workflow_id)
+    ]
 
 
 @app.post("/api/v1/workflow/states", response_model=WorkflowStateResponse, status_code=201)
@@ -819,6 +923,7 @@ def create_workflow_state(
             CreateStateCommand(
                 tenant_id=actor.tenant_id,
                 actor_role=actor.role,
+                workflow_id=payload.workflow_id,
                 name=payload.name,
                 color=payload.color,
                 sequence=payload.sequence,
@@ -827,6 +932,8 @@ def create_workflow_state(
         )
     except UnauthorizedActionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return WorkflowStateResponse.from_domain(state)
@@ -834,12 +941,13 @@ def create_workflow_state(
 
 @app.get("/api/v1/workflow/transitions", response_model=list[WorkflowTransitionResponse])
 def list_workflow_transitions(
+    workflow_id: UUID | None = None,
     actor: TokenPayload = Depends(get_current_actor),
     workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
 ) -> list[WorkflowTransitionResponse]:
     return [
         WorkflowTransitionResponse.from_domain(t)
-        for t in workflow_repo.list_transitions(actor.tenant_id)
+        for t in workflow_repo.list_transitions(actor.tenant_id, workflow_id=workflow_id)
     ]
 
 
@@ -855,12 +963,15 @@ def create_workflow_transition(
             CreateTransitionCommand(
                 tenant_id=actor.tenant_id,
                 actor_role=actor.role,
+                workflow_id=payload.workflow_id,
                 from_state_id=payload.from_state_id,
                 to_state_id=payload.to_state_id,
             )
         )
     except UnauthorizedActionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return WorkflowTransitionResponse.from_domain(t)

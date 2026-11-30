@@ -17,6 +17,7 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    Workflow,
     WorkflowState,
     WorkflowTransition,
 )
@@ -29,6 +30,7 @@ from app.infrastructure.persistence.models import (
     IntegrationConnectionModel,
     TenantModel,
     UserModel,
+    WorkflowModel,
     WorkflowStateModel,
     WorkflowTransitionModel,
 )
@@ -136,6 +138,7 @@ class SqlAlchemyFolderRepository:
             abbreviation=row.abbreviation,
             is_physical_location=row.is_physical_location,
             retention_months=row.retention_months,
+            workflow_id=row.workflow_id,
             state_id=row.state_id,
             created_at=row.created_at,
         )
@@ -149,6 +152,7 @@ class SqlAlchemyFolderRepository:
             abbreviation=folder.abbreviation,
             is_physical_location=folder.is_physical_location,
             retention_months=folder.retention_months,
+            workflow_id=folder.workflow_id,
             state_id=folder.state_id,
             created_at=folder.created_at,
         )
@@ -192,6 +196,7 @@ class SqlAlchemyDocumentRepository:
             size_bytes=row.size_bytes,
             source=DocumentSource(row.source),
             external_id=row.external_id,
+            workflow_id=row.workflow_id,
             state_id=row.state_id,
             retention_months=row.retention_months,
             physical_location=row.physical_location,
@@ -212,6 +217,7 @@ class SqlAlchemyDocumentRepository:
                 size_bytes=document.size_bytes,
                 source=document.source.value,
                 external_id=document.external_id,
+                workflow_id=document.workflow_id,
                 state_id=document.state_id,
                 retention_months=document.retention_months,
                 physical_location=document.physical_location,
@@ -222,6 +228,7 @@ class SqlAlchemyDocumentRepository:
         else:
             row.folder_id = document.folder_id
             row.title = document.title
+            row.workflow_id = document.workflow_id
             row.state_id = document.state_id
             row.retention_months = document.retention_months
             row.physical_location = document.physical_location
@@ -425,10 +432,22 @@ class SqlAlchemyWorkflowRepository:
         self._session = session
 
     @staticmethod
+    def _wf_to_domain(row: WorkflowModel) -> Workflow:
+        return Workflow(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            name=row.name,
+            description=row.description,
+            is_active=row.is_active,
+            created_at=row.created_at,
+        )
+
+    @staticmethod
     def _state_to_domain(row: WorkflowStateModel) -> WorkflowState:
         return WorkflowState(
             id=row.id,
             tenant_id=row.tenant_id,
+            workflow_id=row.workflow_id,
             name=row.name,
             color=row.color,
             sequence=row.sequence,
@@ -441,15 +460,54 @@ class SqlAlchemyWorkflowRepository:
         return WorkflowTransition(
             id=row.id,
             tenant_id=row.tenant_id,
+            workflow_id=row.workflow_id,
             from_state_id=row.from_state_id,
             to_state_id=row.to_state_id,
             created_at=row.created_at,
         )
 
+    def save_workflow(self, workflow: Workflow) -> Workflow:
+        row = self._session.get(WorkflowModel, workflow.id)
+        if row is None:
+            row = WorkflowModel(
+                id=workflow.id,
+                tenant_id=workflow.tenant_id,
+                name=workflow.name,
+                description=workflow.description,
+                is_active=workflow.is_active,
+                created_at=workflow.created_at,
+            )
+            self._session.add(row)
+        else:
+            row.name = workflow.name
+            row.description = workflow.description
+            row.is_active = workflow.is_active
+        self._session.commit()
+        self._session.refresh(row)
+        return self._wf_to_domain(row)
+
+    def list_workflows(
+        self, tenant_id: UUID, only_active: bool = False
+    ) -> list[Workflow]:
+        stmt = select(WorkflowModel).where(WorkflowModel.tenant_id == tenant_id)
+        if only_active:
+            stmt = stmt.where(WorkflowModel.is_active.is_(True))
+        rows = self._session.scalars(stmt.order_by(WorkflowModel.created_at.asc())).all()
+        return [self._wf_to_domain(r) for r in rows]
+
+    def get_workflow(self, tenant_id: UUID, workflow_id: UUID) -> Workflow | None:
+        row = self._session.scalar(
+            select(WorkflowModel).where(
+                WorkflowModel.tenant_id == tenant_id, WorkflowModel.id == workflow_id
+            )
+        )
+        return self._wf_to_domain(row) if row else None
+
     def save_state(self, state: WorkflowState) -> WorkflowState:
         row = WorkflowStateModel(
             id=state.id,
             tenant_id=state.tenant_id,
+            workflow_id=state.workflow_id,
             name=state.name,
             color=state.color,
             sequence=state.sequence,
@@ -461,18 +519,20 @@ class SqlAlchemyWorkflowRepository:
         self._session.refresh(row)
         return self._state_to_domain(row)
 
-    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
-        rows = self._session.scalars(
-            select(WorkflowStateModel)
-            .where(WorkflowStateModel.tenant_id == tenant_id)
-            .order_by(WorkflowStateModel.sequence.asc())
-        ).all()
+    def list_states(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowState]:
+        stmt = select(WorkflowStateModel).where(WorkflowStateModel.tenant_id == tenant_id)
+        if workflow_id is not None:
+            stmt = stmt.where(WorkflowStateModel.workflow_id == workflow_id)
+        rows = self._session.scalars(stmt.order_by(WorkflowStateModel.sequence.asc())).all()
         return [self._state_to_domain(r) for r in rows]
 
     def save_transition(self, transition: WorkflowTransition) -> WorkflowTransition:
         row = WorkflowTransitionModel(
             id=transition.id,
             tenant_id=transition.tenant_id,
+            workflow_id=transition.workflow_id,
             from_state_id=transition.from_state_id,
             to_state_id=transition.to_state_id,
             created_at=transition.created_at,
@@ -482,12 +542,15 @@ class SqlAlchemyWorkflowRepository:
         self._session.refresh(row)
         return self._trans_to_domain(row)
 
-    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
-        rows = self._session.scalars(
-            select(WorkflowTransitionModel).where(
-                WorkflowTransitionModel.tenant_id == tenant_id
-            )
-        ).all()
+    def list_transitions(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowTransition]:
+        stmt = select(WorkflowTransitionModel).where(
+            WorkflowTransitionModel.tenant_id == tenant_id
+        )
+        if workflow_id is not None:
+            stmt = stmt.where(WorkflowTransitionModel.workflow_id == workflow_id)
+        rows = self._session.scalars(stmt).all()
         return [self._trans_to_domain(r) for r in rows]
 
 

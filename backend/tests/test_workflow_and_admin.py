@@ -1,4 +1,4 @@
-"""Tests for workflow state machine, CSV/Excel import, reports, and backups."""
+"""Tests for multiple concurrent workflows, CSV/Excel import, reports, and backups."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -9,8 +9,11 @@ from app.application.use_cases.admin_tools import CreateBackupUseCase, ImportHie
 from app.application.use_cases.workflow import (
     CreateStateCommand,
     CreateTransitionCommand,
+    CreateWorkflowCommand,
     CreateWorkflowStateUseCase,
     CreateWorkflowTransitionUseCase,
+    CreateWorkflowUseCase,
+    ToggleWorkflowActiveUseCase,
     TransitionDocumentStateUseCase,
 )
 from app.domain.entities import Document, Role
@@ -25,24 +28,36 @@ from app.infrastructure.persistence.in_memory import (
 from app.infrastructure.storage.local_storage import LocalStorageAdapter
 
 
-def test_workflow_state_and_transition_enforcement() -> None:
+def test_multiple_concurrent_active_workflows_and_transitions() -> None:
     tenant_id = uuid4()
     actor_id = uuid4()
     doc_repo = InMemoryDocumentRepository()
     wf_repo = InMemoryWorkflowRepository()
     audit_repo = InMemoryAuditRepository()
 
+    wf_legal = CreateWorkflowUseCase(wf_repo).execute(
+        CreateWorkflowCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, name="Flujo Legal", is_active=True)
+    )
+    wf_fin = CreateWorkflowUseCase(wf_repo).execute(
+        CreateWorkflowCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, name="Flujo Contable", is_active=True)
+    )
+    assert len(wf_repo.list_workflows(tenant_id, only_active=True)) == 2
+
     s1 = CreateWorkflowStateUseCase(wf_repo).execute(
-        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, name="Borrador", sequence=1)
+        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, workflow_id=wf_legal.id, name="Borrador", sequence=1)
     )
     s2 = CreateWorkflowStateUseCase(wf_repo).execute(
-        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, name="Revisión", sequence=2)
+        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, workflow_id=wf_legal.id, name="Revisión", sequence=2)
     )
     s3 = CreateWorkflowStateUseCase(wf_repo).execute(
-        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, name="Aprobado", sequence=3)
+        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, workflow_id=wf_legal.id, name="Firmado", sequence=3)
     )
     CreateWorkflowTransitionUseCase(wf_repo).execute(
-        CreateTransitionCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, from_state_id=s1.id, to_state_id=s2.id)
+        CreateTransitionCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, workflow_id=wf_legal.id, from_state_id=s1.id, to_state_id=s2.id)
+    )
+
+    fin_s1 = CreateWorkflowStateUseCase(wf_repo).execute(
+        CreateStateCommand(tenant_id=tenant_id, actor_role=Role.ADMIN, workflow_id=wf_fin.id, name="Emitida", sequence=1)
     )
 
     doc = doc_repo.save(
@@ -52,6 +67,7 @@ def test_workflow_state_and_transition_enforcement() -> None:
             mime_type="application/pdf",
             storage_key="k1",
             size_bytes=100,
+            workflow_id=wf_legal.id,
             state_id=s1.id,
         )
     )
@@ -62,6 +78,11 @@ def test_workflow_state_and_transition_enforcement() -> None:
 
     updated = trans_uc.execute(tenant_id, actor_id, Role.EDITOR, doc.id, s2.id)
     assert updated.state_id == s2.id
+
+    # Deactivating wf_fin blocks assigning its states while wf_legal remains active
+    ToggleWorkflowActiveUseCase(wf_repo).execute(tenant_id, Role.ADMIN, wf_fin.id, False)
+    with pytest.raises(ValidationError):
+        trans_uc.execute(tenant_id, actor_id, Role.EDITOR, doc.id, fin_s1.id)
 
 
 def test_csv_import_and_backup_snapshot(tmp_path: Path) -> None:

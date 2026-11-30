@@ -14,6 +14,7 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    Workflow,
     WorkflowState,
     WorkflowTransition,
 )
@@ -197,16 +198,43 @@ class InMemoryWorkflowRepository:
     """In-memory WorkflowRepositoryPort."""
 
     def __init__(self) -> None:
+        self._workflows: dict[UUID, Workflow] = {}
         self._states: dict[UUID, WorkflowState] = {}
         self._transitions: dict[UUID, WorkflowTransition] = {}
+
+    def save_workflow(self, workflow: Workflow) -> Workflow:
+        self._workflows[workflow.id] = workflow
+        return workflow
+
+    def list_workflows(
+        self, tenant_id: UUID, only_active: bool = False
+    ) -> list[Workflow]:
+        return [
+            w
+            for w in self._workflows.values()
+            if w.tenant_id == tenant_id and (not only_active or w.is_active)
+        ]
+
+    def get_workflow(self, tenant_id: UUID, workflow_id: UUID) -> Workflow | None:
+        wf = self._workflows.get(workflow_id)
+        if wf is None or wf.tenant_id != tenant_id:
+            return None
+        return wf
 
     def save_state(self, state: WorkflowState) -> WorkflowState:
         self._states[state.id] = state
         return state
 
-    def list_states(self, tenant_id: UUID) -> list[WorkflowState]:
+    def list_states(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowState]:
         return sorted(
-            [s for s in self._states.values() if s.tenant_id == tenant_id],
+            [
+                s
+                for s in self._states.values()
+                if s.tenant_id == tenant_id
+                and (workflow_id is None or s.workflow_id == workflow_id)
+            ],
             key=lambda s: s.sequence,
         )
 
@@ -214,8 +242,15 @@ class InMemoryWorkflowRepository:
         self._transitions[transition.id] = transition
         return transition
 
-    def list_transitions(self, tenant_id: UUID) -> list[WorkflowTransition]:
-        return [t for t in self._transitions.values() if t.tenant_id == tenant_id]
+    def list_transitions(
+        self, tenant_id: UUID, workflow_id: UUID | None = None
+    ) -> list[WorkflowTransition]:
+        return [
+            t
+            for t in self._transitions.values()
+            if t.tenant_id == tenant_id
+            and (workflow_id is None or t.workflow_id == workflow_id)
+        ]
 
 
 class InMemoryBackupRepository:

@@ -9,6 +9,7 @@ from app.domain.entities import (
     Role,
     Tenant,
     User,
+    Workflow,
     WorkflowState,
     WorkflowTransition,
 )
@@ -61,14 +62,38 @@ def run_seed() -> None:
                 )
             )
 
-        if not wf_repo.list_states(tenant.id):
-            s1 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Borrador", color="#94a3b8", sequence=1))
-            s2 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="En Revisión", color="#f59e0b", sequence=2))
-            s3 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Aprobado", color="#10b981", sequence=3))
-            s4 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, name="Archivado", color="#a855f7", sequence=4))
-            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s1.id, to_state_id=s2.id))
-            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s2.id, to_state_id=s3.id))
-            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, from_state_id=s3.id, to_state_id=s4.id))
+        existing_wfs = {w.name: w for w in wf_repo.list_workflows(tenant.id)}
+        if "Flujo Legal / Contratos" not in existing_wfs:
+            wf_legal = wf_repo.save_workflow(
+                Workflow(
+                    tenant_id=tenant.id,
+                    name="Flujo Legal / Contratos",
+                    description="Revisión jurídica, firma y archivo de contratos",
+                    is_active=True,
+                )
+            )
+            l1 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_legal.id, name="Borrador", color="#94a3b8", sequence=1))
+            l2 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_legal.id, name="En Revisión Legal", color="#f59e0b", sequence=2))
+            l3 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_legal.id, name="Firmado", color="#10b981", sequence=3))
+            l4 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_legal.id, name="Archivado", color="#a855f7", sequence=4))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, workflow_id=wf_legal.id, from_state_id=l1.id, to_state_id=l2.id))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, workflow_id=wf_legal.id, from_state_id=l2.id, to_state_id=l3.id))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, workflow_id=wf_legal.id, from_state_id=l3.id, to_state_id=l4.id))
+
+        if "Flujo Contable / Facturas" not in existing_wfs:
+            wf_fin = wf_repo.save_workflow(
+                Workflow(
+                    tenant_id=tenant.id,
+                    name="Flujo Contable / Facturas",
+                    description="Recepción, validación fiscal y pago",
+                    is_active=True,
+                )
+            )
+            f1 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_fin.id, name="Recibida", color="#38bdf8", sequence=1))
+            f2 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_fin.id, name="Validada Fiscal", color="#f59e0b", sequence=2))
+            f3 = wf_repo.save_state(WorkflowState(tenant_id=tenant.id, workflow_id=wf_fin.id, name="Pagada / Cerrada", color="#10b981", sequence=3))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, workflow_id=wf_fin.id, from_state_id=f1.id, to_state_id=f2.id))
+            wf_repo.save_transition(WorkflowTransition(tenant_id=tenant.id, workflow_id=wf_fin.id, from_state_id=f2.id, to_state_id=f3.id))
 
         existing_folders = {f.name: f for f in folder_repo.list_by_tenant(tenant.id)}
         if "Archivo Central - Estante A1" not in existing_folders:
