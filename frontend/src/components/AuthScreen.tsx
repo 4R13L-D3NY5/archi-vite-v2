@@ -11,7 +11,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
   const [tenantName, setTenantName] = useState('Acme Corp')
   const [tenantSlug, setTenantSlug] = useState('acme')
   const [email, setEmail] = useState('admin@acme.com')
-  const [password, setPassword] = useState('password123')
+  const [password, setPassword] = useState('strong-password-123')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
