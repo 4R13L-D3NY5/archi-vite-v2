@@ -1,6 +1,7 @@
 """Application ports defining boundaries between use cases and infrastructure."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -324,3 +325,22 @@ class EmailIngestPort(Protocol):
         self, host: str, port: int, username: str, password: str
     ) -> list[EmailAttachmentItem]:
         """Fetch unread message attachments from an email inbox."""
+
+
+@dataclass(frozen=True)
+class SignatureResult:
+    """Cryptographic PDF signature output."""
+
+    signed_pdf_bytes: bytes
+    content_sha256: str
+    signer_label: str
+    signed_at: datetime
+
+
+class SignaturePort(Protocol):
+    """Digital signature contract (pyHanko PAdES local or DocuSign cloud)."""
+
+    def sign_pdf(
+        self, pdf_bytes: bytes, signer_email: str, reason: str
+    ) -> SignatureResult:
+        """Apply a cryptographic signature to a PDF document."""

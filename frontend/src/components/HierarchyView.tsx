@@ -13,6 +13,7 @@ import {
   QrCode,
   Save,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -659,6 +660,16 @@ export function HierarchyView({
                 )}
               </div>
             )}
+            {selectedDoc.signed_at && (
+              <div style={{ padding: 9, borderRadius: 8, background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.4)', fontSize: 11, color: '#6ee7b7' }}>
+                <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <ShieldCheck size={13} /> PDF Firmado Digitalmente
+                </div>
+                <div style={{ wordBreak: 'break-all', opacity: 0.85, marginTop: 3 }}>
+                  SHA-256: {selectedDoc.content_sha256?.slice(0, 24)}…
+                </div>
+              </div>
+            )}
             <div style={{ fontSize: 12, color: '#8f9cae' }}>
               Subido: {new Date(selectedDoc.created_at).toLocaleString()}
             </div>
@@ -707,6 +718,25 @@ export function HierarchyView({
             {canEdit && (
               <button type="button" className="btn-ghost" disabled={indexingId === selectedDoc.id} style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => handleIndexNow(selectedDoc)}>
                 <Sparkles size={15} /> Indexar para IA
+              </button>
+            )}
+            {canEdit && selectedDoc.mime_type === 'application/pdf' && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderColor: 'rgba(16,185,129,0.45)', color: '#6ee7b7' }}
+                onClick={async () => {
+                  try {
+                    const updated = await api.signDocument(token, selectedDoc.id)
+                    setSelectedDoc(updated)
+                    await onUpdated()
+                    onNotify(`"${updated.title}" firmado criptográficamente (PAdES).`)
+                  } catch (err) {
+                    onError(err instanceof Error ? err.message : 'Error al firmar PDF')
+                  }
+                }}
+              >
+                <ShieldCheck size={15} /> Firmar PDF (PAdES)
               </button>
             )}
           </div>

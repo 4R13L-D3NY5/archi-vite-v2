@@ -208,6 +208,8 @@ class SqlAlchemyDocumentRepository:
             retention_months=row.retention_months,
             physical_location=row.physical_location,
             ai_metadata=row.ai_metadata,
+            content_sha256=row.content_sha256,
+            signed_at=row.signed_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -230,6 +232,8 @@ class SqlAlchemyDocumentRepository:
                 retention_months=document.retention_months,
                 physical_location=document.physical_location,
                 ai_metadata=document.ai_metadata,
+                content_sha256=document.content_sha256,
+                signed_at=document.signed_at,
                 created_at=document.created_at,
                 updated_at=document.updated_at,
             )
@@ -237,11 +241,14 @@ class SqlAlchemyDocumentRepository:
         else:
             row.folder_id = document.folder_id
             row.title = document.title
+            row.size_bytes = document.size_bytes
             row.workflow_id = document.workflow_id
             row.state_id = document.state_id
             row.retention_months = document.retention_months
             row.physical_location = document.physical_location
             row.ai_metadata = document.ai_metadata
+            row.content_sha256 = document.content_sha256
+            row.signed_at = document.signed_at
             row.updated_at = document.updated_at
         self._session.commit()
         self._session.refresh(row)
@@ -476,6 +483,7 @@ class SqlAlchemyWorkflowRepository:
             color=row.color,
             sequence=row.sequence,
             applies_to=row.applies_to,
+            requires_signature=row.requires_signature,
             created_at=row.created_at,
         )
 
@@ -536,6 +544,7 @@ class SqlAlchemyWorkflowRepository:
             color=state.color,
             sequence=state.sequence,
             applies_to=state.applies_to,
+            requires_signature=state.requires_signature,
             created_at=state.created_at,
         )
         self._session.add(row)

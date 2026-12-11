@@ -31,6 +31,7 @@ export function WorkflowView({
   const [color, setColor] = useState('#a855f7')
   const [sequence, setSequence] = useState(1)
   const [appliesTo, setAppliesTo] = useState('both')
+  const [requiresSignature, setRequiresSignature] = useState(false)
   const [fromId, setFromId] = useState('')
   const [toId, setToId] = useState('')
 
@@ -82,8 +83,10 @@ export function WorkflowView({
         color,
         sequence,
         applies_to: appliesTo,
+        requires_signature: requiresSignature,
       })
       setName('')
+      setRequiresSignature(false)
       setSequence(wfStates.length + 2)
       await onUpdated()
       onNotify(`Estado "${name}" agregado al flujo.`)
@@ -205,6 +208,10 @@ export function WorkflowView({
                     <option value="category">Carpetas</option>
                   </select>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#cbd5e1', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={requiresSignature} onChange={(e) => setRequiresSignature(e.target.checked)} />
+                  Requiere Firma Digital PDF (PAdES)
+                </label>
                 <button type="submit" className="btn-primary" style={{ padding: '9px 14px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                   <Plus size={15} /> Crear Estado
                 </button>
@@ -240,7 +247,10 @@ export function WorkflowView({
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: s.color }} />
                     {s.sequence}. {s.name}
                   </div>
-                  <div style={{ fontSize: 12, color: '#8f9cae', marginTop: 4 }}>Aplica a: {s.applies_to}</div>
+                  <div style={{ fontSize: 12, color: '#8f9cae', marginTop: 4 }}>
+                    Aplica a: {s.applies_to}
+                    {s.requires_signature ? ' • Firma requerida' : ''}
+                  </div>
                 </div>
               ))}
             </div>

@@ -38,6 +38,7 @@ class CreateStateCommand:
     color: str = "#a855f7"
     sequence: int = 1
     applies_to: str = "both"
+    requires_signature: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,7 @@ class CreateWorkflowStateUseCase:
                 color=command.color,
                 sequence=command.sequence,
                 applies_to=command.applies_to,
+                requires_signature=command.requires_signature,
             )
         )
 
@@ -181,6 +183,11 @@ class TransitionDocumentStateUseCase:
         wf = self._workflow_repo.get_workflow(tenant_id, target_state.workflow_id)
         if wf is None or not wf.is_active:
             raise ValidationError("Cannot assign a state from an inactive workflow.")
+
+        if target_state.requires_signature and doc.signed_at is None:
+            raise ValidationError(
+                "Document must be digitally signed before moving to this state."
+            )
 
         if doc.workflow_id == target_state.workflow_id and doc.state_id is not None:
             transitions = self._workflow_repo.list_transitions(

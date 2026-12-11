@@ -21,6 +21,7 @@ from app.application.ports import (
     JobQueuePort,
     LlmPort,
     SavedViewRepositoryPort,
+    SignaturePort,
     StoragePort,
     TenantRepositoryPort,
     TextExtractorPort,
@@ -67,6 +68,7 @@ from app.application.use_cases.integrations import (
     SyncDmsCommand,
     SyncDmsDocumentsUseCase,
 )
+from app.application.use_cases.signatures import SignDocumentUseCase
 from app.application.use_cases.workflow import (
     CreateStateCommand,
     CreateTransitionCommand,
@@ -126,6 +128,7 @@ from app.infrastructure.security.auth_adapters import (
     JwtTokenService,
 )
 from app.infrastructure.security.cipher import FernetSecretCipher
+from app.infrastructure.security.pdf_signer import PyHankoSignatureAdapter
 from app.infrastructure.security.sso_adapters import OidcSsoProvider
 from app.infrastructure.storage.factory import build_storage
 from app.infrastructure.webhooks.hmac_dispatcher import HmacWebhookDispatcher
@@ -232,6 +235,10 @@ def get_sso_provider() -> OidcSsoProvider:
     return OidcSsoProvider()
 
 
+def get_pdf_signer() -> SignaturePort:
+    return PyHankoSignatureAdapter()
+
+
 def get_storage() -> StoragePort:
     return build_storage(settings)
 
@@ -280,6 +287,8 @@ class DocumentResponse(BaseModel):
     retention_months: int | None = None
     physical_location: str | None = None
     ai_metadata: dict | None = None
+    content_sha256: str | None = None
+    signed_at: datetime | None = None
     created_at: datetime
 
     @classmethod
@@ -297,6 +306,8 @@ class DocumentResponse(BaseModel):
             retention_months=doc.retention_months,
             physical_location=doc.physical_location,
             ai_metadata=doc.ai_metadata,
+            content_sha256=doc.content_sha256,
+            signed_at=doc.signed_at,
             created_at=doc.created_at,
         )
 
@@ -859,6 +870,7 @@ class WorkflowStateRequest(BaseModel):
     color: str = "#a855f7"
     sequence: int = 1
     applies_to: str = "both"
+    requires_signature: bool = False
 
 
 class WorkflowStateResponse(BaseModel):
@@ -868,6 +880,7 @@ class WorkflowStateResponse(BaseModel):
     color: str
     sequence: int
     applies_to: str
+    requires_signature: bool = False
 
     @classmethod
     def from_domain(cls, state: WorkflowState) -> "WorkflowStateResponse":
@@ -878,6 +891,7 @@ class WorkflowStateResponse(BaseModel):
             color=state.color,
             sequence=state.sequence,
             applies_to=state.applies_to,
+            requires_signature=state.requires_signature,
         )
 
 
@@ -992,6 +1006,7 @@ def create_workflow_state(
                 color=payload.color,
                 sequence=payload.sequence,
                 applies_to=payload.applies_to,
+                requires_signature=payload.requires_signature,
             )
         )
     except UnauthorizedActionError as exc:
@@ -1466,3 +1481,51 @@ def sso_callback(
         user_id=user.id,
         role=user.role,
     )
+
+
+class SignDocumentRequest(BaseModel):
+    reason: str = "Approved in archi-vite-v2"
+
+
+@app.post("/api/v1/documents/{document_id}/sign", response_model=DocumentResponse)
+def sign_document(
+    document_id: UUID,
+    payload: SignDocumentRequest = SignDocumentRequest(),
+    actor: TokenPayload = Depends(get_current_actor),
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+    user_repo: UserRepositoryPort = Depends(get_user_repo),
+    storage: StoragePort = Depends(get_storage),
+    signer: SignaturePort = Depends(get_pdf_signer),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+    dispatcher: WebhookDispatcherPort = Depends(get_webhook_dispatcher),
+) -> DocumentResponse:
+    """Digitally sign a PDF document (PAdES) and persist its SHA-256 hash."""
+    user = user_repo.get_by_id(actor.tenant_id, actor.user_id)
+    signer_email = user.email if user else f"user-{actor.user_id}@tenant"
+    use_case = SignDocumentUseCase(document_repo, storage, signer, audit_repo)
+    try:
+        signed_doc = use_case.execute(
+            tenant_id=actor.tenant_id,
+            actor_user_id=actor.user_id,
+            actor_role=actor.role,
+            signer_email=signer_email,
+            document_id=document_id,
+            reason=payload.reason,
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    DispatchWebhookEventUseCase(webhook_repo, dispatcher).execute(
+        tenant_id=actor.tenant_id,
+        event="document.signed",
+        payload={
+            "document_id": str(signed_doc.id),
+            "content_sha256": signed_doc.content_sha256,
+        },
+    )
+    return DocumentResponse.from_domain(signed_doc)

@@ -113,6 +113,8 @@ class DocumentModel(Base):
     retention_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     physical_location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     ai_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, nullable=False
     )
@@ -232,6 +234,7 @@ class WorkflowStateModel(Base):
     color: Mapped[str] = mapped_column(String(32), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     applies_to: Mapped[str] = mapped_column(String(32), nullable=False)
+    requires_signature: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, nullable=False
     )

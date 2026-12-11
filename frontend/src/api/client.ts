@@ -39,6 +39,8 @@ export interface DocumentItem {
     dates?: string[]
     amounts?: string[]
   } | null
+  content_sha256?: string | null
+  signed_at?: string | null
   created_at: string
 }
 
@@ -56,6 +58,7 @@ export interface WorkflowStateItem {
   color: string
   sequence: number
   applies_to: string
+  requires_signature?: boolean
 }
 
 export interface WorkflowTransitionItem {
@@ -312,11 +315,26 @@ export const api = {
 
   createWorkflowState(
     token: string,
-    payload: { workflow_id: string; name: string; color: string; sequence: number; applies_to: string }
+    payload: {
+      workflow_id: string
+      name: string
+      color: string
+      sequence: number
+      applies_to: string
+      requires_signature?: boolean
+    }
   ) {
     return request<WorkflowStateItem>(
       '/api/v1/workflow/states',
       { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  signDocument(token: string, documentId: string, reason = 'Approved in archi-vite-v2') {
+    return request<DocumentItem>(
+      `/api/v1/documents/${documentId}/sign`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
       token
     )
   },
