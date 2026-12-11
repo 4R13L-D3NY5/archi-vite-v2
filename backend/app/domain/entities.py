@@ -179,6 +179,22 @@ class BackupRecord:
     created_at: datetime = field(default_factory=_utc_now)
 
 
+@dataclass(frozen=True)
+class SavedView:
+    """User-scoped saved workspace configuration (tree mode, filters, collapsed nodes)."""
+
+    tenant_id: UUID
+    user_id: UUID
+    name: str
+    config_json: str
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValidationError("Saved view name cannot be empty.")
+
+
 @dataclass
 class Folder:
     """Hierarchical container for documents inside a tenant."""

@@ -18,6 +18,7 @@ from app.application.ports import (
     FolderRepositoryPort,
     IntegrationRepositoryPort,
     JobQueuePort,
+    SavedViewRepositoryPort,
     StoragePort,
     TenantRepositoryPort,
     TextExtractorPort,
@@ -74,6 +75,7 @@ from app.domain.entities import (
     Folder,
     IntegrationConnection,
     Role,
+    SavedView,
     User,
     Workflow,
     WorkflowState,
@@ -98,6 +100,7 @@ from app.infrastructure.persistence.repositories import (
     SqlAlchemyDocumentRepository,
     SqlAlchemyFolderRepository,
     SqlAlchemyIntegrationRepository,
+    SqlAlchemySavedViewRepository,
     SqlAlchemyTenantRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyVectorStore,
@@ -180,6 +183,10 @@ def get_workflow_repo(db: Session = Depends(get_db)) -> WorkflowRepositoryPort:
 
 def get_backup_repo(db: Session = Depends(get_db)) -> BackupRepositoryPort:
     return SqlAlchemyBackupRepository(db)
+
+
+def get_saved_view_repo(db: Session = Depends(get_db)) -> SavedViewRepositoryPort:
+    return SqlAlchemySavedViewRepository(db)
 
 
 def get_storage() -> StoragePort:
@@ -1098,3 +1105,69 @@ def create_backup(
     except UnauthorizedActionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return BackupResponse.from_domain(rec)
+
+
+class SavedViewCreateRequest(BaseModel):
+    name: str
+    config_json: str
+
+
+class SavedViewResponse(BaseModel):
+    id: UUID
+    name: str
+    config_json: str
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, view: SavedView) -> "SavedViewResponse":
+        return cls(
+            id=view.id,
+            name=view.name,
+            config_json=view.config_json,
+            created_at=view.created_at,
+        )
+
+
+@app.get("/api/v1/views", response_model=list[SavedViewResponse])
+def list_saved_views(
+    actor: TokenPayload = Depends(get_current_actor),
+    view_repo: SavedViewRepositoryPort = Depends(get_saved_view_repo),
+) -> list[SavedViewResponse]:
+    """List saved workspace views for the authenticated user."""
+    return [
+        SavedViewResponse.from_domain(v)
+        for v in view_repo.list_by_user(actor.tenant_id, actor.user_id)
+    ]
+
+
+@app.post("/api/v1/views", response_model=SavedViewResponse, status_code=201)
+def create_saved_view(
+    payload: SavedViewCreateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    view_repo: SavedViewRepositoryPort = Depends(get_saved_view_repo),
+) -> SavedViewResponse:
+    """Persist a named workspace view configuration in PostgreSQL."""
+    try:
+        view = view_repo.save(
+            SavedView(
+                tenant_id=actor.tenant_id,
+                user_id=actor.user_id,
+                name=payload.name.strip(),
+                config_json=payload.config_json,
+            )
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return SavedViewResponse.from_domain(view)
+
+
+@app.delete("/api/v1/views/{view_id}", status_code=204)
+def delete_saved_view(
+    view_id: UUID,
+    actor: TokenPayload = Depends(get_current_actor),
+    view_repo: SavedViewRepositoryPort = Depends(get_saved_view_repo),
+) -> None:
+    """Delete a saved view belonging to the authenticated user."""
+    deleted = view_repo.delete(actor.tenant_id, actor.user_id, view_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Saved view not found.")

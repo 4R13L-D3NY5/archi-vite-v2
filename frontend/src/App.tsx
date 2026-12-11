@@ -21,6 +21,7 @@ import {
   DocumentItem,
   FolderItem,
   IntegrationItem,
+  SavedViewItem,
   UserItem,
   WorkflowItem,
   WorkflowStateItem,
@@ -81,6 +82,7 @@ export default function App() {
   const [wfStates, setWfStates] = useState<WorkflowStateItem[]>([])
   const [wfTransitions, setWfTransitions] = useState<WorkflowTransitionItem[]>([])
   const [backups, setBackups] = useState<BackupItem[]>([])
+  const [savedViews, setSavedViews] = useState<SavedViewItem[]>([])
 
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -88,13 +90,14 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     if (!session) return
-    const [f, d, ints, wfs, states, trans] = await Promise.all([
+    const [f, d, ints, wfs, states, trans, views] = await Promise.all([
       api.listFolders(session.access_token),
       api.listDocuments(session.access_token),
       api.listIntegrations(session.access_token),
       api.listWorkflows(session.access_token),
       api.listWorkflowStates(session.access_token),
       api.listWorkflowTransitions(session.access_token),
+      api.listSavedViews(session.access_token),
     ])
     setFolders(f)
     setDocuments(d)
@@ -102,6 +105,7 @@ export default function App() {
     setWorkflows(wfs)
     setWfStates(states)
     setWfTransitions(trans)
+    setSavedViews(views)
     if (session.role === 'admin') {
       const [logs, team, bks] = await Promise.all([
         api.listAuditLogs(session.access_token),
@@ -307,6 +311,7 @@ export default function App() {
             documents={documents}
             workflows={workflows}
             workflowStates={wfStates}
+            savedViews={savedViews}
             canEdit={canEdit}
             onUpdated={refreshAll}
             onPreview={setPreviewDoc}

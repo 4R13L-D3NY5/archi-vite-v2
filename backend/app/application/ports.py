@@ -13,6 +13,7 @@ from app.domain.entities import (
     Folder,
     IntegrationConnection,
     Role,
+    SavedView,
     SearchResult,
     Tenant,
     User,
@@ -245,3 +246,16 @@ class BackupRepositoryPort(Protocol):
 
     def list_by_tenant(self, tenant_id: UUID) -> list[BackupRecord]:
         """List backups for a tenant."""
+
+
+class SavedViewRepositoryPort(Protocol):
+    """Persistence contract for user-scoped saved workspace views."""
+
+    def save(self, view: SavedView) -> SavedView:
+        """Persist a saved view."""
+
+    def list_by_user(self, tenant_id: UUID, user_id: UUID) -> list[SavedView]:
+        """List saved views for a user within a tenant."""
+
+    def delete(self, tenant_id: UUID, user_id: UUID, view_id: UUID) -> bool:
+        """Delete a saved view owned by user_id."""

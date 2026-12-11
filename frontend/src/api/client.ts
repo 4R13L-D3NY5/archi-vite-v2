@@ -66,6 +66,13 @@ export interface BackupItem {
   created_at: string
 }
 
+export interface SavedViewItem {
+  id: string
+  name: string
+  config_json: string
+  created_at: string
+}
+
 export interface SearchMatch {
   document_id: string
   document_title: string
@@ -332,5 +339,25 @@ export const api = {
       { method: 'POST' },
       token
     )
+  },
+
+  listSavedViews(token: string) {
+    return request<SavedViewItem[]>('/api/v1/views', {}, token)
+  },
+
+  createSavedView(token: string, name: string, config_json: string) {
+    return request<SavedViewItem>(
+      '/api/v1/views',
+      { method: 'POST', body: JSON.stringify({ name, config_json }) },
+      token
+    )
+  },
+
+  async deleteSavedView(token: string, viewId: string) {
+    const res = await fetch(`${API_BASE}/api/v1/views/${viewId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
   },
 }

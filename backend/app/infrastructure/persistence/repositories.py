@@ -14,6 +14,7 @@ from app.domain.entities import (
     Folder,
     IntegrationConnection,
     Role,
+    SavedView,
     SearchResult,
     Tenant,
     User,
@@ -28,6 +29,7 @@ from app.infrastructure.persistence.models import (
     DocumentModel,
     FolderModel,
     IntegrationConnectionModel,
+    SavedViewModel,
     TenantModel,
     UserModel,
     WorkflowModel,
@@ -594,3 +596,60 @@ class SqlAlchemyBackupRepository:
             .order_by(BackupRecordModel.created_at.desc())
         ).all()
         return [self._to_domain(r) for r in rows]
+
+
+class SqlAlchemySavedViewRepository:
+    """PostgreSQL adapter for SavedViewRepositoryPort."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(row: SavedViewModel) -> SavedView:
+        return SavedView(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            user_id=row.user_id,
+            name=row.name,
+            config_json=row.config_json,
+            created_at=row.created_at,
+        )
+
+    def save(self, view: SavedView) -> SavedView:
+        row = SavedViewModel(
+            id=view.id,
+            tenant_id=view.tenant_id,
+            user_id=view.user_id,
+            name=view.name,
+            config_json=view.config_json,
+            created_at=view.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._to_domain(row)
+
+    def list_by_user(self, tenant_id: UUID, user_id: UUID) -> list[SavedView]:
+        rows = self._session.scalars(
+            select(SavedViewModel)
+            .where(
+                SavedViewModel.tenant_id == tenant_id,
+                SavedViewModel.user_id == user_id,
+            )
+            .order_by(SavedViewModel.created_at.desc())
+        ).all()
+        return [self._to_domain(r) for r in rows]
+
+    def delete(self, tenant_id: UUID, user_id: UUID, view_id: UUID) -> bool:
+        row = self._session.scalar(
+            select(SavedViewModel).where(
+                SavedViewModel.tenant_id == tenant_id,
+                SavedViewModel.user_id == user_id,
+                SavedViewModel.id == view_id,
+            )
+        )
+        if row is None:
+            return False
+        self._session.delete(row)
+        self._session.commit()
+        return True

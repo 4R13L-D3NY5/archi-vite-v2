@@ -11,12 +11,14 @@ import {
   List,
   MapPin,
   QrCode,
+  Save,
   Search,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react'
-import { api, DocumentItem, FolderItem, WorkflowItem, WorkflowStateItem } from '../api/client'
+import { api, DocumentItem, FolderItem, SavedViewItem, WorkflowItem, WorkflowStateItem } from '../api/client'
 
 interface HierarchyViewProps {
   token: string
@@ -25,6 +27,7 @@ interface HierarchyViewProps {
   documents: DocumentItem[]
   workflows: WorkflowItem[]
   workflowStates: WorkflowStateItem[]
+  savedViews: SavedViewItem[]
   canEdit: boolean
   onUpdated: () => Promise<void>
   onPreview: (doc: DocumentItem) => void
@@ -73,6 +76,7 @@ export function HierarchyView({
   documents,
   workflows,
   workflowStates,
+  savedViews,
   canEdit,
   onUpdated,
   onPreview,
@@ -95,6 +99,8 @@ export function HierarchyView({
   const [sourceFilter, setSourceFilter] = useState<'all' | 'local' | 'google_drive' | 'external_dms'>('all')
   const [qrDoc, setQrDoc] = useState<DocumentItem | null>(null)
   const [indexingId, setIndexingId] = useState<string | null>(null)
+  const [viewName, setViewName] = useState('')
+  const [activeSavedViewId, setActiveSavedViewId] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const treeData = useMemo(
@@ -120,6 +126,56 @@ export function HierarchyView({
   function changeViewMode(mode: 'graph' | 'linux' | 'compact') {
     setViewMode(mode)
     localStorage.setItem('default_tree_view', mode)
+  }
+
+  async function handleSaveView() {
+    const trimmed = viewName.trim()
+    if (!trimmed) return
+    try {
+      const cfg = JSON.stringify({
+        viewMode,
+        selectedFolderId,
+        collapsedNodes,
+        docSearch,
+        sourceFilter,
+      })
+      const created = await api.createSavedView(token, trimmed, cfg)
+      setViewName('')
+      setActiveSavedViewId(created.id)
+      await onUpdated()
+      onNotify(`Vista "${created.name}" guardada en PostgreSQL.`)
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error al guardar vista')
+    }
+  }
+
+  function handleApplySavedView(viewId: string) {
+    setActiveSavedViewId(viewId)
+    const found = savedViews.find((v) => v.id === viewId)
+    if (!found) return
+    try {
+      const cfg = JSON.parse(found.config_json)
+      if (cfg.viewMode) setViewMode(cfg.viewMode)
+      setSelectedFolderId(cfg.selectedFolderId ?? null)
+      setCollapsedNodes(cfg.collapsedNodes ?? {})
+      setDocSearch(cfg.docSearch ?? '')
+      setSourceFilter(cfg.sourceFilter ?? 'all')
+      onNotify(`Vista "${found.name}" restaurada.`)
+    } catch {
+      onError('Configuración de vista inválida.')
+    }
+  }
+
+  async function handleDeleteSavedView() {
+    if (!activeSavedViewId) return
+    try {
+      await api.deleteSavedView(token, activeSavedViewId)
+      setActiveSavedViewId('')
+      await onUpdated()
+      onNotify('Vista eliminada.')
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error al eliminar vista')
+    }
   }
 
   async function handleCreateFolder(e: FormEvent) {
@@ -435,6 +491,35 @@ export function HierarchyView({
             </button>
             <button type="button" onClick={() => changeViewMode('compact')} className={viewMode === 'compact' ? 'btn-primary' : 'btn-ghost'} style={{ padding: '7px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
               <List size={14} /> Lista ({visibleDocs.length})
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              className="input-dark"
+              style={{ width: 155, padding: '6px 8px', fontSize: 12 }}
+              value={activeSavedViewId}
+              onChange={(e) => handleApplySavedView(e.target.value)}
+            >
+              <option value="">Recuperar vista...</option>
+              {savedViews.map((v) => (
+                <option key={v.id} value={v.id}>{v.name}</option>
+              ))}
+            </select>
+            {activeSavedViewId && (
+              <button type="button" className="btn-ghost" title="Eliminar vista" style={{ padding: '6px 8px' }} onClick={handleDeleteSavedView}>
+                <Trash2 size={13} color="#f87171" />
+              </button>
+            )}
+            <input
+              className="input-dark"
+              style={{ width: 125, padding: '6px 8px', fontSize: 12 }}
+              placeholder="Nombre vista..."
+              value={viewName}
+              onChange={(e) => setViewName(e.target.value)}
+            />
+            <button type="button" className="btn-ghost" style={{ padding: '6px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }} onClick={handleSaveView}>
+              <Save size={13} /> Guardar
             </button>
           </div>
 

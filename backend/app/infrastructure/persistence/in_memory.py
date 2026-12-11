@@ -11,6 +11,7 @@ from app.domain.entities import (
     DocumentSource,
     Folder,
     IntegrationConnection,
+    SavedView,
     SearchResult,
     Tenant,
     User,
@@ -265,3 +266,28 @@ class InMemoryBackupRepository:
 
     def list_by_tenant(self, tenant_id: UUID) -> list[BackupRecord]:
         return [r for r in reversed(self._items) if r.tenant_id == tenant_id]
+
+
+class InMemorySavedViewRepository:
+    """In-memory SavedViewRepositoryPort."""
+
+    def __init__(self) -> None:
+        self._items: dict[UUID, SavedView] = {}
+
+    def save(self, view: SavedView) -> SavedView:
+        self._items[view.id] = view
+        return view
+
+    def list_by_user(self, tenant_id: UUID, user_id: UUID) -> list[SavedView]:
+        return [
+            v
+            for v in self._items.values()
+            if v.tenant_id == tenant_id and v.user_id == user_id
+        ]
+
+    def delete(self, tenant_id: UUID, user_id: UUID, view_id: UUID) -> bool:
+        v = self._items.get(view_id)
+        if v is None or v.tenant_id != tenant_id or v.user_id != user_id:
+            return False
+        del self._items[view_id]
+        return True
