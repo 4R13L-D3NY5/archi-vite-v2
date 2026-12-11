@@ -1,7 +1,7 @@
 """Application ports defining boundaries between use cases and infrastructure."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from app.domain.entities import (
@@ -269,3 +269,13 @@ class SecretCipherPort(Protocol):
 
     def decrypt(self, ciphertext: str) -> str:
         """Decrypt a persisted secret."""
+
+
+class LlmPort(Protocol):
+    """LLM provider contract for document classification, metadata extraction, and RAG."""
+
+    def analyze_document(self, title: str, text: str) -> dict[str, Any]:
+        """Extract category, summary, and structured entities from document text."""
+
+    def synthesize_answer(self, query: str, passages: list[SearchResult]) -> str:
+        """Synthesize a grounded answer from retrieved semantic passages."""

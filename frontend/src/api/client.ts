@@ -32,6 +32,13 @@ export interface DocumentItem {
   state_id?: string | null
   retention_months?: number | null
   physical_location?: string | null
+  ai_metadata?: {
+    provider?: string
+    category?: string
+    summary?: string
+    dates?: string[]
+    amounts?: string[]
+  } | null
   created_at: string
 }
 

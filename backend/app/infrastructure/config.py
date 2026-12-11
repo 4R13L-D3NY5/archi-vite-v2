@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     s3_secret_key: str = "minioadmin"
     s3_region: str = "us-east-1"
     encryption_key: str = "dev-insecure-encryption-key-change-me"
+    ocr_provider: str = "auto"  # auto | gemma4 | tesseract
+    ai_provider: str = "local"  # local | ollama | gemini | openai
+    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_vision_model: str = "gemma4:e4b"
+    ollama_chat_model: str = "gemma4:e4b"
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-4o-mini"
     jwt_secret_key: str = "dev-insecure-change-me-in-production-min-32-bytes"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60

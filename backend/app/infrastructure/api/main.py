@@ -18,6 +18,7 @@ from app.application.ports import (
     FolderRepositoryPort,
     IntegrationRepositoryPort,
     JobQueuePort,
+    LlmPort,
     SavedViewRepositoryPort,
     StoragePort,
     TenantRepositoryPort,
@@ -88,8 +89,8 @@ from app.domain.exceptions import (
     ValidationError,
 )
 from app.infrastructure.ai.embedder import DeterministicHashEmbedder
+from app.infrastructure.ai.llm_providers import build_llm, build_text_extractor
 from app.infrastructure.ai.queue import RedisJobQueue
-from app.infrastructure.ai.text_extractor import DefaultTextExtractor
 from app.infrastructure.config import get_settings
 from app.infrastructure.dms.google_drive_adapter import GoogleDriveAdapter
 from app.infrastructure.dms.webdav_dms_adapter import WebDavDmsAdapter
@@ -173,7 +174,11 @@ def get_embedder() -> EmbeddingPort:
 
 
 def get_text_extractor() -> TextExtractorPort:
-    return DefaultTextExtractor()
+    return build_text_extractor(settings)
+
+
+def get_llm() -> LlmPort:
+    return build_llm(settings)
 
 
 def get_job_queue() -> JobQueuePort:
@@ -239,6 +244,7 @@ class DocumentResponse(BaseModel):
     state_id: UUID | None = None
     retention_months: int | None = None
     physical_location: str | None = None
+    ai_metadata: dict | None = None
     created_at: datetime
 
     @classmethod
@@ -255,6 +261,7 @@ class DocumentResponse(BaseModel):
             state_id=doc.state_id,
             retention_months=doc.retention_months,
             physical_location=doc.physical_location,
+            ai_metadata=doc.ai_metadata,
             created_at=doc.created_at,
         )
 
@@ -558,6 +565,7 @@ def index_document_now(
     embedder: EmbeddingPort = Depends(get_embedder),
     vector_store: VectorStorePort = Depends(get_vector_store),
     audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+    llm: LlmPort = Depends(get_llm),
 ) -> IndexDocumentResponse:
     """Synchronously index a document for immediate semantic search availability."""
     if actor.role not in {Role.ADMIN, Role.EDITOR}:
@@ -569,6 +577,7 @@ def index_document_now(
         embedder=embedder,
         vector_store=vector_store,
         audit_repo=audit_repo,
+        llm=llm,
     )
     try:
         count = use_case.execute(
@@ -587,9 +596,12 @@ def semantic_search(
     actor: TokenPayload = Depends(get_current_actor),
     embedder: EmbeddingPort = Depends(get_embedder),
     vector_store: VectorStorePort = Depends(get_vector_store),
+    llm: LlmPort = Depends(get_llm),
 ) -> SearchResponse:
     """Semantic search / RAG retrieval scoped strictly to the actor's tenant."""
-    use_case = SemanticSearchUseCase(embedder=embedder, vector_store=vector_store)
+    use_case = SemanticSearchUseCase(
+        embedder=embedder, vector_store=vector_store, llm=llm
+    )
     try:
         res = use_case.execute(
             tenant_id=actor.tenant_id, query=payload.query, limit=payload.limit

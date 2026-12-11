@@ -203,6 +203,7 @@ class SqlAlchemyDocumentRepository:
             state_id=row.state_id,
             retention_months=row.retention_months,
             physical_location=row.physical_location,
+            ai_metadata=row.ai_metadata,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -224,6 +225,7 @@ class SqlAlchemyDocumentRepository:
                 state_id=document.state_id,
                 retention_months=document.retention_months,
                 physical_location=document.physical_location,
+                ai_metadata=document.ai_metadata,
                 created_at=document.created_at,
                 updated_at=document.updated_at,
             )
@@ -235,6 +237,7 @@ class SqlAlchemyDocumentRepository:
             row.state_id = document.state_id
             row.retention_months = document.retention_months
             row.physical_location = document.physical_location
+            row.ai_metadata = document.ai_metadata
             row.updated_at = document.updated_at
         self._session.commit()
         self._session.refresh(row)

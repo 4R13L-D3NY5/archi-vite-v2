@@ -637,6 +637,28 @@ export function HierarchyView({
             {selectedDoc.retention_months && (
               <div style={{ fontSize: 12, color: '#f59e0b' }}>Retención: {selectedDoc.retention_months} meses</div>
             )}
+            {selectedDoc.ai_metadata && (
+              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.3)', display: 'grid', gap: 5 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#d8b4fe' }}>
+                  METADATOS IA ({selectedDoc.ai_metadata.provider || 'local'})
+                </div>
+                {selectedDoc.ai_metadata.category && (
+                  <div style={{ fontSize: 12 }}>
+                    Categoría: <strong>{selectedDoc.ai_metadata.category}</strong>
+                  </div>
+                )}
+                {selectedDoc.ai_metadata.summary && (
+                  <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.4 }}>
+                    {selectedDoc.ai_metadata.summary}
+                  </div>
+                )}
+                {selectedDoc.ai_metadata.amounts && selectedDoc.ai_metadata.amounts.length > 0 && (
+                  <div style={{ fontSize: 11, color: '#6ee7b7' }}>
+                    Montos: {selectedDoc.ai_metadata.amounts.join(', ')}
+                  </div>
+                )}
+              </div>
+            )}
             <div style={{ fontSize: 12, color: '#8f9cae' }}>
               Subido: {new Date(selectedDoc.created_at).toLocaleString()}
             </div>

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.domain.exceptions import ValidationError
@@ -231,6 +232,7 @@ class Document:
     state_id: UUID | None = None
     retention_months: int | None = None
     physical_location: str | None = None
+    ai_metadata: dict[str, Any] | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=_utc_now)
     updated_at: datetime = field(default_factory=_utc_now)

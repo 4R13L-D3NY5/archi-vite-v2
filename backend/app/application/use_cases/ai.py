@@ -1,12 +1,14 @@
 """Asynchronous AI indexing and semantic search (RAG) use cases."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import UUID
 
 from app.application.ports import (
     AuditRepositoryPort,
     DocumentRepositoryPort,
     EmbeddingPort,
+    LlmPort,
     StoragePort,
     TextExtractorPort,
     VectorStorePort,
@@ -42,7 +44,7 @@ class SemanticSearchResponse:
 
 
 class IndexDocumentUseCase:
-    """Extract text, chunk, embed, and store vectors for a tenant document."""
+    """Extract text (OCR if scanned), classify/extract metadata, and store vectors."""
 
     def __init__(
         self,
@@ -52,6 +54,7 @@ class IndexDocumentUseCase:
         embedder: EmbeddingPort,
         vector_store: VectorStorePort,
         audit_repo: AuditRepositoryPort | None = None,
+        llm: LlmPort | None = None,
     ) -> None:
         self._document_repo = document_repo
         self._storage = storage
@@ -59,6 +62,7 @@ class IndexDocumentUseCase:
         self._embedder = embedder
         self._vector_store = vector_store
         self._audit_repo = audit_repo
+        self._llm = llm
 
     def execute(
         self, tenant_id: UUID, document_id: UUID, actor_user_id: UUID | None = None
@@ -90,6 +94,11 @@ class IndexDocumentUseCase:
         ]
         self._vector_store.upsert_chunks(tenant_id, document_id, chunks)
 
+        if self._llm is not None:
+            doc.ai_metadata = self._llm.analyze_document(doc.title, text)
+            doc.updated_at = datetime.now(timezone.utc)
+            self._document_repo.save(doc)
+
         if self._audit_repo is not None and actor_user_id is not None:
             self._audit_repo.record(
                 AuditLog(
@@ -107,10 +116,14 @@ class SemanticSearchUseCase:
     """Perform tenant-isolated semantic search over indexed document chunks."""
 
     def __init__(
-        self, embedder: EmbeddingPort, vector_store: VectorStorePort
+        self,
+        embedder: EmbeddingPort,
+        vector_store: VectorStorePort,
+        llm: LlmPort | None = None,
     ) -> None:
         self._embedder = embedder
         self._vector_store = vector_store
+        self._llm = llm
 
     def execute(
         self, tenant_id: UUID, query: str, limit: int = 5
@@ -124,7 +137,9 @@ class SemanticSearchUseCase:
         results = self._vector_store.search(
             tenant_id=tenant_id, query_embedding=query_vec, limit=limit
         )
-        if not results:
+        if self._llm is not None:
+            summary = self._llm.synthesize_answer(cleaned, results)
+        elif not results:
             summary = "No matching indexed passages found in this workspace."
         else:
             top = results[0]

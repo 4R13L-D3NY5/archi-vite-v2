@@ -14,7 +14,7 @@ from app.domain.entities import (
     WorkflowTransition,
 )
 from app.infrastructure.ai.embedder import DeterministicHashEmbedder
-from app.infrastructure.ai.text_extractor import DefaultTextExtractor
+from app.infrastructure.ai.llm_providers import build_llm, build_text_extractor
 from app.infrastructure.config import get_settings
 from app.infrastructure.persistence.database import SessionLocal
 from app.infrastructure.persistence.repositories import (
@@ -37,8 +37,9 @@ def run_seed() -> None:
     hasher = BcryptPasswordHasher()
     storage = build_storage(settings)
     local_fallback = LocalStorageAdapter(settings.storage_base_path)
-    extractor = DefaultTextExtractor()
+    extractor = build_text_extractor(settings)
     embedder = DeterministicHashEmbedder()
+    llm = build_llm(settings)
 
     with SessionLocal() as db:
         tenant_repo = SqlAlchemyTenantRepository(db)
@@ -121,8 +122,8 @@ def run_seed() -> None:
 
         existing_docs = doc_repo.list_by_tenant(tenant.id)
         if existing_docs:
-            if settings.storage_provider.lower() == "s3":
-                for existing_doc in existing_docs:
+            for existing_doc in existing_docs:
+                if settings.storage_provider.lower() == "s3":
                     try:
                         storage.get_object(existing_doc.storage_key)
                     except Exception:
@@ -131,7 +132,15 @@ def run_seed() -> None:
                             storage.put_object(existing_doc.storage_key, raw_bytes, existing_doc.mime_type)
                         except Exception:
                             pass
-            print(f"Seed ensured workflow, storage & physical locations for 'acme' ({tenant.id}).")
+                if existing_doc.ai_metadata is None:
+                    try:
+                        raw_bytes = storage.get_object(existing_doc.storage_key)
+                        text = extractor.extract_text(raw_bytes, existing_doc.mime_type)
+                        existing_doc.ai_metadata = llm.analyze_document(existing_doc.title, text)
+                        doc_repo.save(existing_doc)
+                    except Exception:
+                        pass
+            print(f"Seed ensured workflow, storage, ai_metadata & physical locations for 'acme' ({tenant.id}).")
             return
 
         if user_repo.get_by_email(tenant.id, "editor@acme.com") is None:

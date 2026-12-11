@@ -9,8 +9,8 @@ import redis
 
 from app.application.use_cases.ai import IndexDocumentUseCase
 from app.infrastructure.ai.embedder import DeterministicHashEmbedder
+from app.infrastructure.ai.llm_providers import build_llm, build_text_extractor
 from app.infrastructure.ai.queue import RedisJobQueue
-from app.infrastructure.ai.text_extractor import DefaultTextExtractor
 from app.infrastructure.config import get_settings
 from app.infrastructure.persistence.database import SessionLocal
 from app.infrastructure.persistence.repositories import (
@@ -39,10 +39,11 @@ def process_job(raw_payload: str) -> None:
         use_case = IndexDocumentUseCase(
             document_repo=SqlAlchemyDocumentRepository(db),
             storage=build_storage(settings),
-            extractor=DefaultTextExtractor(),
+            extractor=build_text_extractor(settings),
             embedder=DeterministicHashEmbedder(),
             vector_store=SqlAlchemyVectorStore(db),
             audit_repo=SqlAlchemyAuditRepository(db),
+            llm=build_llm(settings),
         )
         chunks_count = use_case.execute(tenant_id=tenant_id, document_id=document_id)
         logger.info("Indexed document=%s tenant=%s chunks=%d", document_id, tenant_id, chunks_count)
