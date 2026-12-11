@@ -13,7 +13,14 @@ class Settings(BaseSettings):
         "postgresql+psycopg://archivite:archivite_dev_secret@localhost:5436/archivite_v2"
     )
     redis_url: str = "redis://localhost:6379/0"
+    storage_provider: str = "local"
     storage_base_path: str = "./media"
+    s3_endpoint_url: str | None = None
+    s3_bucket: str = "archivite-v2"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_region: str = "us-east-1"
+    encryption_key: str = "dev-insecure-encryption-key-change-me"
     jwt_secret_key: str = "dev-insecure-change-me-in-production-min-32-bytes"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60

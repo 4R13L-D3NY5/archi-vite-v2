@@ -259,3 +259,13 @@ class SavedViewRepositoryPort(Protocol):
 
     def delete(self, tenant_id: UUID, user_id: UUID, view_id: UUID) -> bool:
         """Delete a saved view owned by user_id."""
+
+
+class SecretCipherPort(Protocol):
+    """Symmetric encryption contract for secrets stored at rest."""
+
+    def encrypt(self, plaintext: str) -> str:
+        """Encrypt a plain-text secret for persistence."""
+
+    def decrypt(self, ciphertext: str) -> str:
+        """Decrypt a persisted secret."""

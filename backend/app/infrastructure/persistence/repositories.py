@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.application.ports import SecretCipherPort
 from app.domain.entities import (
     AuditLog,
     BackupRecord,
@@ -301,20 +302,32 @@ class SqlAlchemyAuditRepository:
 
 
 class SqlAlchemyIntegrationRepository:
-    """PostgreSQL adapter for IntegrationRepositoryPort."""
+    """PostgreSQL adapter for IntegrationRepositoryPort with at-rest token encryption."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self, session: Session, cipher: SecretCipherPort | None = None
+    ) -> None:
         self._session = session
+        self._cipher = cipher
 
-    @staticmethod
-    def _to_domain(row: IntegrationConnectionModel) -> IntegrationConnection:
+    def _encrypt(self, value: str | None) -> str | None:
+        if value is None or self._cipher is None:
+            return value
+        return self._cipher.encrypt(value)
+
+    def _decrypt(self, value: str | None) -> str | None:
+        if value is None or self._cipher is None:
+            return value
+        return self._cipher.decrypt(value)
+
+    def _to_domain(self, row: IntegrationConnectionModel) -> IntegrationConnection:
         return IntegrationConnection(
             id=row.id,
             tenant_id=row.tenant_id,
             provider=DocumentSource(row.provider),
-            access_token=row.access_token,
+            access_token=self._decrypt(row.access_token) or "",
             base_url=row.base_url,
-            refresh_token=row.refresh_token,
+            refresh_token=self._decrypt(row.refresh_token),
             sync_cursor=row.sync_cursor,
             is_active=row.is_active,
             created_at=row.created_at,
@@ -323,14 +336,16 @@ class SqlAlchemyIntegrationRepository:
 
     def save(self, connection: IntegrationConnection) -> IntegrationConnection:
         row = self._session.get(IntegrationConnectionModel, connection.id)
+        encrypted_access = self._encrypt(connection.access_token) or ""
+        encrypted_refresh = self._encrypt(connection.refresh_token)
         if row is None:
             row = IntegrationConnectionModel(
                 id=connection.id,
                 tenant_id=connection.tenant_id,
                 provider=connection.provider.value,
-                access_token=connection.access_token,
+                access_token=encrypted_access,
                 base_url=connection.base_url,
-                refresh_token=connection.refresh_token,
+                refresh_token=encrypted_refresh,
                 sync_cursor=connection.sync_cursor,
                 is_active=connection.is_active,
                 created_at=connection.created_at,
@@ -338,9 +353,9 @@ class SqlAlchemyIntegrationRepository:
             )
             self._session.add(row)
         else:
-            row.access_token = connection.access_token
+            row.access_token = encrypted_access
             row.base_url = connection.base_url
-            row.refresh_token = connection.refresh_token
+            row.refresh_token = encrypted_refresh
             row.sync_cursor = connection.sync_cursor
             row.is_active = connection.is_active
             row.updated_at = connection.updated_at

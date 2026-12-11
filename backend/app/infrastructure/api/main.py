@@ -110,7 +110,8 @@ from app.infrastructure.security.auth_adapters import (
     BcryptPasswordHasher,
     JwtTokenService,
 )
-from app.infrastructure.storage.local_storage import LocalStorageAdapter
+from app.infrastructure.security.cipher import FernetSecretCipher
+from app.infrastructure.storage.factory import build_storage
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.4.0")
@@ -151,7 +152,9 @@ def get_audit_repo(db: Session = Depends(get_db)) -> AuditRepositoryPort:
 
 
 def get_integration_repo(db: Session = Depends(get_db)) -> IntegrationRepositoryPort:
-    return SqlAlchemyIntegrationRepository(db)
+    return SqlAlchemyIntegrationRepository(
+        db, cipher=FernetSecretCipher(settings.encryption_key)
+    )
 
 
 def get_dms_providers() -> dict[DocumentSource, DmsProviderPort]:
@@ -190,7 +193,7 @@ def get_saved_view_repo(db: Session = Depends(get_db)) -> SavedViewRepositoryPor
 
 
 def get_storage() -> StoragePort:
-    return LocalStorageAdapter(settings.storage_base_path)
+    return build_storage(settings)
 
 
 def get_current_actor(

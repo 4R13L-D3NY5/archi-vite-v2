@@ -27,6 +27,7 @@ from app.infrastructure.persistence.repositories import (
     SqlAlchemyWorkflowRepository,
 )
 from app.infrastructure.security.auth_adapters import BcryptPasswordHasher
+from app.infrastructure.storage.factory import build_storage
 from app.infrastructure.storage.local_storage import LocalStorageAdapter
 
 
@@ -34,7 +35,8 @@ def run_seed() -> None:
     """Create sample tenant, users, folder hierarchy, documents, and pgvector embeddings."""
     settings = get_settings()
     hasher = BcryptPasswordHasher()
-    storage = LocalStorageAdapter(settings.storage_base_path)
+    storage = build_storage(settings)
+    local_fallback = LocalStorageAdapter(settings.storage_base_path)
     extractor = DefaultTextExtractor()
     embedder = DeterministicHashEmbedder()
 
@@ -117,8 +119,19 @@ def run_seed() -> None:
                 )
             )
 
-        if doc_repo.list_by_tenant(tenant.id):
-            print(f"Seed ensured workflow & physical locations for 'acme' ({tenant.id}).")
+        existing_docs = doc_repo.list_by_tenant(tenant.id)
+        if existing_docs:
+            if settings.storage_provider.lower() == "s3":
+                for existing_doc in existing_docs:
+                    try:
+                        storage.get_object(existing_doc.storage_key)
+                    except Exception:
+                        try:
+                            raw_bytes = local_fallback.get_object(existing_doc.storage_key)
+                            storage.put_object(existing_doc.storage_key, raw_bytes, existing_doc.mime_type)
+                        except Exception:
+                            pass
+            print(f"Seed ensured workflow, storage & physical locations for 'acme' ({tenant.id}).")
             return
 
         if user_repo.get_by_email(tenant.id, "editor@acme.com") is None:

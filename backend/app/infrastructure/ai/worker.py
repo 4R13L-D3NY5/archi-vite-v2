@@ -18,7 +18,7 @@ from app.infrastructure.persistence.repositories import (
     SqlAlchemyDocumentRepository,
     SqlAlchemyVectorStore,
 )
-from app.infrastructure.storage.local_storage import LocalStorageAdapter
+from app.infrastructure.storage.factory import build_storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("archivite.worker")
@@ -38,7 +38,7 @@ def process_job(raw_payload: str) -> None:
     with SessionLocal() as db:
         use_case = IndexDocumentUseCase(
             document_repo=SqlAlchemyDocumentRepository(db),
-            storage=LocalStorageAdapter(settings.storage_base_path),
+            storage=build_storage(settings),
             extractor=DefaultTextExtractor(),
             embedder=DeterministicHashEmbedder(),
             vector_store=SqlAlchemyVectorStore(db),
