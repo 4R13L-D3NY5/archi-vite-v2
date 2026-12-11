@@ -19,6 +19,8 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WebhookDelivery,
+    WebhookSubscription,
     Workflow,
     WorkflowState,
     WorkflowTransition,
@@ -33,6 +35,8 @@ from app.infrastructure.persistence.models import (
     SavedViewModel,
     TenantModel,
     UserModel,
+    WebhookDeliveryModel,
+    WebhookSubscriptionModel,
     WorkflowModel,
     WorkflowStateModel,
     WorkflowTransitionModel,
@@ -671,3 +675,91 @@ class SqlAlchemySavedViewRepository:
         self._session.delete(row)
         self._session.commit()
         return True
+
+
+class SqlAlchemyWebhookRepository:
+    """PostgreSQL adapter for WebhookRepositoryPort with encrypted HMAC secrets."""
+
+    def __init__(
+        self, session: Session, cipher: SecretCipherPort | None = None
+    ) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    def _to_sub(self, row: WebhookSubscriptionModel) -> WebhookSubscription:
+        secret = (
+            self._cipher.decrypt(row.secret_encrypted)
+            if self._cipher
+            else row.secret_encrypted
+        )
+        return WebhookSubscription(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            url=row.url,
+            secret=secret,
+            events=list(row.events or []),
+            is_active=row.is_active,
+            created_at=row.created_at,
+        )
+
+    @staticmethod
+    def _to_delivery(row: WebhookDeliveryModel) -> WebhookDelivery:
+        return WebhookDelivery(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            subscription_id=row.subscription_id,
+            event=row.event,
+            status_code=row.status_code,
+            success=row.success,
+            response_body=row.response_body,
+            created_at=row.created_at,
+        )
+
+    def save_subscription(self, sub: WebhookSubscription) -> WebhookSubscription:
+        encrypted = self._cipher.encrypt(sub.secret) if self._cipher else sub.secret
+        row = WebhookSubscriptionModel(
+            id=sub.id,
+            tenant_id=sub.tenant_id,
+            url=sub.url,
+            secret_encrypted=encrypted,
+            events=sub.events,
+            is_active=sub.is_active,
+            created_at=sub.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._to_sub(row)
+
+    def list_subscriptions(self, tenant_id: UUID) -> list[WebhookSubscription]:
+        rows = self._session.scalars(
+            select(WebhookSubscriptionModel)
+            .where(WebhookSubscriptionModel.tenant_id == tenant_id)
+            .order_by(WebhookSubscriptionModel.created_at.desc())
+        ).all()
+        return [self._to_sub(r) for r in rows]
+
+    def record_delivery(self, delivery: WebhookDelivery) -> WebhookDelivery:
+        row = WebhookDeliveryModel(
+            id=delivery.id,
+            tenant_id=delivery.tenant_id,
+            subscription_id=delivery.subscription_id,
+            event=delivery.event,
+            status_code=delivery.status_code,
+            success=delivery.success,
+            response_body=delivery.response_body,
+            created_at=delivery.created_at,
+        )
+        self._session.add(row)
+        self._session.commit()
+        self._session.refresh(row)
+        return self._to_delivery(row)
+
+    def list_deliveries(self, tenant_id: UUID, limit: int = 50) -> list[WebhookDelivery]:
+        rows = self._session.scalars(
+            select(WebhookDeliveryModel)
+            .where(WebhookDeliveryModel.tenant_id == tenant_id)
+            .order_by(WebhookDeliveryModel.created_at.desc())
+            .limit(limit)
+        ).all()
+        return [self._to_delivery(r) for r in rows]

@@ -26,7 +26,9 @@ class DocumentSource(str, Enum):
 
     LOCAL = "local"
     GOOGLE_DRIVE = "google_drive"
+    SHAREPOINT = "sharepoint"
     EXTERNAL_DMS = "external_dms"
+    EMAIL = "email"
 
 
 @dataclass(frozen=True)
@@ -194,6 +196,39 @@ class SavedView:
     def __post_init__(self) -> None:
         if not self.name.strip():
             raise ValidationError("Saved view name cannot be empty.")
+
+
+@dataclass(frozen=True)
+class WebhookSubscription:
+    """Tenant-scoped outbound webhook endpoint signed with HMAC-SHA256."""
+
+    tenant_id: UUID
+    url: str
+    secret: str
+    events: list[str]
+    is_active: bool = True
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.url.startswith(("http://", "https://")):
+            raise ValidationError("Webhook URL must start with http:// or https://.")
+        if not self.secret.strip():
+            raise ValidationError("Webhook secret cannot be empty.")
+
+
+@dataclass(frozen=True)
+class WebhookDelivery:
+    """Delivery audit record for an outbound webhook attempt."""
+
+    tenant_id: UUID
+    subscription_id: UUID
+    event: str
+    status_code: int
+    success: bool
+    response_body: str = ""
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=_utc_now)
 
 
 @dataclass

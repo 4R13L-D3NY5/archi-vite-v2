@@ -15,6 +15,8 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WebhookDelivery,
+    WebhookSubscription,
     Workflow,
     WorkflowState,
     WorkflowTransition,
@@ -291,3 +293,25 @@ class InMemorySavedViewRepository:
             return False
         del self._items[view_id]
         return True
+
+
+class InMemoryWebhookRepository:
+    """In-memory WebhookRepositoryPort."""
+
+    def __init__(self) -> None:
+        self._subs: dict[UUID, WebhookSubscription] = {}
+        self._deliveries: list[WebhookDelivery] = []
+
+    def save_subscription(self, sub: WebhookSubscription) -> WebhookSubscription:
+        self._subs[sub.id] = sub
+        return sub
+
+    def list_subscriptions(self, tenant_id: UUID) -> list[WebhookSubscription]:
+        return [s for s in self._subs.values() if s.tenant_id == tenant_id]
+
+    def record_delivery(self, delivery: WebhookDelivery) -> WebhookDelivery:
+        self._deliveries.append(delivery)
+        return delivery
+
+    def list_deliveries(self, tenant_id: UUID, limit: int = 50) -> list[WebhookDelivery]:
+        return [d for d in reversed(self._deliveries) if d.tenant_id == tenant_id][:limit]

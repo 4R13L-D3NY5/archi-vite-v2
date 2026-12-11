@@ -23,6 +23,8 @@ import {
   IntegrationItem,
   SavedViewItem,
   UserItem,
+  WebhookDeliveryItem,
+  WebhookSubscriptionItem,
   WorkflowItem,
   WorkflowStateItem,
   WorkflowTransitionItem,
@@ -83,6 +85,8 @@ export default function App() {
   const [wfTransitions, setWfTransitions] = useState<WorkflowTransitionItem[]>([])
   const [backups, setBackups] = useState<BackupItem[]>([])
   const [savedViews, setSavedViews] = useState<SavedViewItem[]>([])
+  const [webhooks, setWebhooks] = useState<WebhookSubscriptionItem[]>([])
+  const [deliveries, setDeliveries] = useState<WebhookDeliveryItem[]>([])
 
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -107,14 +111,18 @@ export default function App() {
     setWfTransitions(trans)
     setSavedViews(views)
     if (session.role === 'admin') {
-      const [logs, team, bks] = await Promise.all([
+      const [logs, team, bks, whs, dels] = await Promise.all([
         api.listAuditLogs(session.access_token),
         api.listUsers(session.access_token),
         api.listBackups(session.access_token),
+        api.listWebhooks(session.access_token),
+        api.listWebhookDeliveries(session.access_token),
       ])
       setAuditLogs(logs)
       setUsers(team)
       setBackups(bks)
+      setWebhooks(whs)
+      setDeliveries(dels)
     }
   }, [session])
 
@@ -410,7 +418,10 @@ export default function App() {
         {tab === 'integrations' && (
           <IntegrationsView
             token={session.access_token}
+            isAdmin={session.role === 'admin'}
             integrations={integrations}
+            webhooks={webhooks}
+            deliveries={deliveries}
             onUpdated={refreshAll}
             onNotify={(m) => {
               setError(null)

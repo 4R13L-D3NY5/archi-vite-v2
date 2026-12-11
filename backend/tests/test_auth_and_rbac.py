@@ -15,6 +15,7 @@ from app.infrastructure.api.main import (
     get_storage,
     get_tenant_repo,
     get_user_repo,
+    get_webhook_repo,
 )
 from app.infrastructure.persistence.in_memory import (
     InMemoryAuditRepository,
@@ -22,6 +23,7 @@ from app.infrastructure.persistence.in_memory import (
     InMemoryFolderRepository,
     InMemoryTenantRepository,
     InMemoryUserRepository,
+    InMemoryWebhookRepository,
 )
 from app.infrastructure.security.auth_adapters import BcryptPasswordHasher
 from app.infrastructure.storage.local_storage import LocalStorageAdapter
@@ -44,6 +46,7 @@ def _build_test_client(
     app.dependency_overrides[get_audit_repo] = lambda: audit_repo
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_job_queue] = lambda: InMemoryJobQueue()
+    app.dependency_overrides[get_webhook_repo] = lambda: InMemoryWebhookRepository()
 
     return TestClient(app), tenant_repo, user_repo
 

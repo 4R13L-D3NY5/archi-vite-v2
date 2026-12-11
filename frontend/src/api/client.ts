@@ -26,7 +26,7 @@ export interface DocumentItem {
   title: string
   mime_type: string
   size_bytes: number
-  source: 'local' | 'google_drive' | 'external_dms'
+  source: 'local' | 'google_drive' | 'sharepoint' | 'external_dms' | 'email'
   folder_id: string | null
   workflow_id?: string | null
   state_id?: string | null
@@ -96,11 +96,29 @@ export interface SearchResponse {
 
 export interface IntegrationItem {
   id: string
-  provider: 'google_drive' | 'external_dms'
+  provider: 'google_drive' | 'sharepoint' | 'external_dms'
   base_url: string | null
   sync_cursor: string | null
   is_active: boolean
   updated_at: string
+}
+
+export interface WebhookSubscriptionItem {
+  id: string
+  url: string
+  events: string[]
+  is_active: boolean
+  created_at: string
+}
+
+export interface WebhookDeliveryItem {
+  id: string
+  subscription_id: string
+  event: string
+  status_code: number
+  success: boolean
+  response_body: string
+  created_at: string
 }
 
 export interface AuditLogItem {
@@ -231,7 +249,7 @@ export const api = {
 
   connectIntegration(
     token: string,
-    provider: 'google_drive' | 'external_dms',
+    provider: 'google_drive' | 'sharepoint' | 'external_dms',
     payload: { access_token: string; base_url?: string }
   ) {
     return request<IntegrationItem>(
@@ -241,7 +259,7 @@ export const api = {
     )
   },
 
-  syncIntegration(token: string, provider: 'google_drive' | 'external_dms') {
+  syncIntegration(token: string, provider: 'google_drive' | 'sharepoint' | 'external_dms') {
     return request<{ synced_count: number; next_cursor: string | null }>(
       `/api/v1/integrations/${provider}/sync`,
       { method: 'POST' },
@@ -366,5 +384,29 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  },
+
+  listWebhooks(token: string) {
+    return request<WebhookSubscriptionItem[]>('/api/v1/webhooks', {}, token)
+  },
+
+  createWebhook(token: string, payload: { url: string; secret: string; events: string[] }) {
+    return request<WebhookSubscriptionItem>(
+      '/api/v1/webhooks',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    )
+  },
+
+  listWebhookDeliveries(token: string) {
+    return request<WebhookDeliveryItem[]>('/api/v1/webhooks/deliveries', {}, token)
+  },
+
+  triggerTestWebhook(token: string, event = 'document.uploaded') {
+    return request<WebhookDeliveryItem[]>(
+      '/api/v1/webhooks/test',
+      { method: 'POST', body: JSON.stringify({ event }) },
+      token
+    )
   },
 }

@@ -14,6 +14,7 @@ from app.application.ports import (
     BackupRepositoryPort,
     DmsProviderPort,
     DocumentRepositoryPort,
+    EmailIngestPort,
     EmbeddingPort,
     FolderRepositoryPort,
     IntegrationRepositoryPort,
@@ -26,6 +27,8 @@ from app.application.ports import (
     TokenPayload,
     UserRepositoryPort,
     VectorStorePort,
+    WebhookDispatcherPort,
+    WebhookRepositoryPort,
     WorkflowRepositoryPort,
 )
 from app.application.use_cases.admin_tools import (
@@ -47,6 +50,12 @@ from app.application.use_cases.documents import (
     ListDocumentsUseCase,
     UploadDocumentCommand,
     UploadDocumentUseCase,
+)
+from app.application.use_cases.enterprise import (
+    CreateWebhookCommand,
+    CreateWebhookUseCase,
+    DispatchWebhookEventUseCase,
+    IngestEmailAttachmentsUseCase,
 )
 from app.application.use_cases.folders import (
     CreateFolderCommand,
@@ -78,6 +87,8 @@ from app.domain.entities import (
     Role,
     SavedView,
     User,
+    WebhookDelivery,
+    WebhookSubscription,
     Workflow,
     WorkflowState,
     WorkflowTransition,
@@ -93,7 +104,9 @@ from app.infrastructure.ai.llm_providers import build_llm, build_text_extractor
 from app.infrastructure.ai.queue import RedisJobQueue
 from app.infrastructure.config import get_settings
 from app.infrastructure.dms.google_drive_adapter import GoogleDriveAdapter
+from app.infrastructure.dms.sharepoint_adapter import SharePointGraphAdapter
 from app.infrastructure.dms.webdav_dms_adapter import WebDavDmsAdapter
+from app.infrastructure.ingest.imap_adapter import ImapEmailIngestAdapter
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.repositories import (
     SqlAlchemyAuditRepository,
@@ -105,6 +118,7 @@ from app.infrastructure.persistence.repositories import (
     SqlAlchemyTenantRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyVectorStore,
+    SqlAlchemyWebhookRepository,
     SqlAlchemyWorkflowRepository,
 )
 from app.infrastructure.security.auth_adapters import (
@@ -112,7 +126,9 @@ from app.infrastructure.security.auth_adapters import (
     JwtTokenService,
 )
 from app.infrastructure.security.cipher import FernetSecretCipher
+from app.infrastructure.security.sso_adapters import OidcSsoProvider
 from app.infrastructure.storage.factory import build_storage
+from app.infrastructure.webhooks.hmac_dispatcher import HmacWebhookDispatcher
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.4.0")
@@ -161,6 +177,7 @@ def get_integration_repo(db: Session = Depends(get_db)) -> IntegrationRepository
 def get_dms_providers() -> dict[DocumentSource, DmsProviderPort]:
     return {
         DocumentSource.GOOGLE_DRIVE: GoogleDriveAdapter(),
+        DocumentSource.SHAREPOINT: SharePointGraphAdapter(),
         DocumentSource.EXTERNAL_DMS: WebDavDmsAdapter(),
     }
 
@@ -195,6 +212,24 @@ def get_backup_repo(db: Session = Depends(get_db)) -> BackupRepositoryPort:
 
 def get_saved_view_repo(db: Session = Depends(get_db)) -> SavedViewRepositoryPort:
     return SqlAlchemySavedViewRepository(db)
+
+
+def get_webhook_repo(db: Session = Depends(get_db)) -> WebhookRepositoryPort:
+    return SqlAlchemyWebhookRepository(
+        db, cipher=FernetSecretCipher(settings.encryption_key)
+    )
+
+
+def get_webhook_dispatcher() -> WebhookDispatcherPort:
+    return HmacWebhookDispatcher()
+
+
+def get_email_ingest() -> EmailIngestPort:
+    return ImapEmailIngestAdapter()
+
+
+def get_sso_provider() -> OidcSsoProvider:
+    return OidcSsoProvider()
 
 
 def get_storage() -> StoragePort:
@@ -359,6 +394,8 @@ async def upload_document(
     audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
     storage: StoragePort = Depends(get_storage),
     job_queue: JobQueuePort = Depends(get_job_queue),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+    dispatcher: WebhookDispatcherPort = Depends(get_webhook_dispatcher),
 ) -> DocumentResponse:
     """Upload a document into the authenticated actor's tenant workspace."""
     content = await file.read()
@@ -388,6 +425,11 @@ async def upload_document(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     job_queue.enqueue_document_indexing(actor.tenant_id, document.id)
+    DispatchWebhookEventUseCase(webhook_repo, dispatcher).execute(
+        tenant_id=actor.tenant_id,
+        event="document.uploaded",
+        payload={"document_id": str(document.id), "title": document.title},
+    )
     return DocumentResponse.from_domain(document)
 
 
@@ -1007,6 +1049,8 @@ def update_document_state(
     document_repo: DocumentRepositoryPort = Depends(get_document_repo),
     workflow_repo: WorkflowRepositoryPort = Depends(get_workflow_repo),
     audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+    dispatcher: WebhookDispatcherPort = Depends(get_webhook_dispatcher),
 ) -> DocumentResponse:
     use_case = TransitionDocumentStateUseCase(document_repo, workflow_repo, audit_repo)
     try:
@@ -1023,6 +1067,11 @@ def update_document_state(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    DispatchWebhookEventUseCase(webhook_repo, dispatcher).execute(
+        tenant_id=actor.tenant_id,
+        event="document.state_changed",
+        payload={"document_id": str(doc.id), "state_id": str(doc.state_id)},
+    )
     return DocumentResponse.from_domain(doc)
 
 
@@ -1186,3 +1235,234 @@ def delete_saved_view(
     deleted = view_repo.delete(actor.tenant_id, actor.user_id, view_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Saved view not found.")
+
+
+class WebhookCreateRequest(BaseModel):
+    url: str
+    secret: str
+    events: list[str] = ["*"]
+
+
+class WebhookSubscriptionResponse(BaseModel):
+    id: UUID
+    url: str
+    events: list[str]
+    is_active: bool
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, sub: WebhookSubscription) -> "WebhookSubscriptionResponse":
+        return cls(
+            id=sub.id,
+            url=sub.url,
+            events=sub.events,
+            is_active=sub.is_active,
+            created_at=sub.created_at,
+        )
+
+
+class WebhookDeliveryResponse(BaseModel):
+    id: UUID
+    subscription_id: UUID
+    event: str
+    status_code: int
+    success: bool
+    response_body: str
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, d: WebhookDelivery) -> "WebhookDeliveryResponse":
+        return cls(
+            id=d.id,
+            subscription_id=d.subscription_id,
+            event=d.event,
+            status_code=d.status_code,
+            success=d.success,
+            response_body=d.response_body,
+            created_at=d.created_at,
+        )
+
+
+class WebhookTestRequest(BaseModel):
+    event: str = "document.uploaded"
+    sample_title: str = "webhook_test.pdf"
+
+
+@app.get("/api/v1/webhooks", response_model=list[WebhookSubscriptionResponse])
+def list_webhooks(
+    actor: TokenPayload = Depends(get_current_actor),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+) -> list[WebhookSubscriptionResponse]:
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can list webhooks.")
+    return [
+        WebhookSubscriptionResponse.from_domain(s)
+        for s in webhook_repo.list_subscriptions(actor.tenant_id)
+    ]
+
+
+@app.post("/api/v1/webhooks", response_model=WebhookSubscriptionResponse, status_code=201)
+def create_webhook(
+    payload: WebhookCreateRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> WebhookSubscriptionResponse:
+    use_case = CreateWebhookUseCase(webhook_repo, audit_repo)
+    try:
+        sub = use_case.execute(
+            CreateWebhookCommand(
+                tenant_id=actor.tenant_id,
+                actor_user_id=actor.user_id,
+                actor_role=actor.role,
+                url=payload.url,
+                secret=payload.secret,
+                events=payload.events,
+            )
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return WebhookSubscriptionResponse.from_domain(sub)
+
+
+@app.get("/api/v1/webhooks/deliveries", response_model=list[WebhookDeliveryResponse])
+def list_webhook_deliveries(
+    actor: TokenPayload = Depends(get_current_actor),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+) -> list[WebhookDeliveryResponse]:
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can view deliveries.")
+    return [
+        WebhookDeliveryResponse.from_domain(d)
+        for d in webhook_repo.list_deliveries(actor.tenant_id)
+    ]
+
+
+@app.post("/api/v1/webhooks/test", response_model=list[WebhookDeliveryResponse])
+def trigger_test_webhook(
+    payload: WebhookTestRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    webhook_repo: WebhookRepositoryPort = Depends(get_webhook_repo),
+    dispatcher: WebhookDispatcherPort = Depends(get_webhook_dispatcher),
+) -> list[WebhookDeliveryResponse]:
+    if actor.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Only ADMIN users can trigger test webhooks.")
+    deliveries = DispatchWebhookEventUseCase(webhook_repo, dispatcher).execute(
+        tenant_id=actor.tenant_id,
+        event=payload.event,
+        payload={"title": payload.sample_title, "triggered_by": str(actor.user_id)},
+    )
+    return [WebhookDeliveryResponse.from_domain(d) for d in deliveries]
+
+
+class EmailIngestRequest(BaseModel):
+    host: str
+    port: int = 993
+    username: str
+    password: str
+    folder_id: UUID | None = None
+
+
+@app.post("/api/v1/ingest/email/sync", response_model=list[DocumentResponse])
+def sync_email_ingest(
+    payload: EmailIngestRequest,
+    actor: TokenPayload = Depends(get_current_actor),
+    email_ingest: EmailIngestPort = Depends(get_email_ingest),
+    document_repo: DocumentRepositoryPort = Depends(get_document_repo),
+    storage: StoragePort = Depends(get_storage),
+    job_queue: JobQueuePort = Depends(get_job_queue),
+    audit_repo: AuditRepositoryPort = Depends(get_audit_repo),
+) -> list[DocumentResponse]:
+    """Ingest unread email attachments into the tenant DMS workspace."""
+    use_case = IngestEmailAttachmentsUseCase(
+        email_ingest=email_ingest,
+        document_repo=document_repo,
+        storage=storage,
+        job_queue=job_queue,
+        audit_repo=audit_repo,
+    )
+    try:
+        docs = use_case.execute(
+            tenant_id=actor.tenant_id,
+            actor_user_id=actor.user_id,
+            actor_role=actor.role,
+            host=payload.host,
+            port=payload.port,
+            username=payload.username,
+            password=payload.password,
+            folder_id=payload.folder_id,
+        )
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return [DocumentResponse.from_domain(d) for d in docs]
+
+
+def _sso_client_creds(provider: str) -> tuple[str, str]:
+    p = provider.lower()
+    if p == "google":
+        return settings.google_sso_client_id or "", settings.google_sso_client_secret or ""
+    if p == "microsoft":
+        return settings.microsoft_sso_client_id or "", settings.microsoft_sso_client_secret or ""
+    raise ValidationError(f"Unsupported SSO provider '{provider}'.")
+
+
+class SsoCallbackRequest(BaseModel):
+    tenant_slug: str
+    code: str
+    redirect_uri: str
+
+
+@app.get("/api/v1/auth/sso/{provider}/authorize")
+def sso_authorize(
+    provider: str,
+    redirect_uri: str,
+    state: str = "archi-vite-v2",
+    sso: OidcSsoProvider = Depends(get_sso_provider),
+) -> dict[str, str]:
+    """Build OIDC authorization URL for Google Workspace or Microsoft Entra ID."""
+    try:
+        client_id, _ = _sso_client_creds(provider)
+        url = sso.build_authorize_url(provider, client_id, redirect_uri, state)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"authorize_url": url}
+
+
+@app.post("/api/v1/auth/sso/{provider}/callback", response_model=AuthResponse)
+def sso_callback(
+    provider: str,
+    payload: SsoCallbackRequest,
+    tenant_repo: TenantRepositoryPort = Depends(get_tenant_repo),
+    user_repo: UserRepositoryPort = Depends(get_user_repo),
+    sso: OidcSsoProvider = Depends(get_sso_provider),
+) -> AuthResponse:
+    """Exchange OIDC code for email, verify tenant membership, and issue JWT."""
+    try:
+        client_id, client_secret = _sso_client_creds(provider)
+        email = sso.exchange_code_for_email(
+            provider=provider,
+            code=payload.code,
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=payload.redirect_uri,
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except UnauthorizedActionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    tenant = tenant_repo.get_by_slug(payload.tenant_slug.strip().lower())
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found.")
+    user = user_repo.get_by_email(tenant.id, email)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=403, detail="User not provisioned in this tenant.")
+
+    return AuthResponse(
+        access_token=_token_service.create_access_token(user),
+        tenant_id=tenant.id,
+        user_id=user.id,
+        role=user.role,
+    )

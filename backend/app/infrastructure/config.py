@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
+    google_sso_client_id: str | None = None
+    google_sso_client_secret: str | None = None
+    microsoft_sso_client_id: str | None = None
+    microsoft_sso_client_secret: str | None = None
     jwt_secret_key: str = "dev-insecure-change-me-in-production-min-32-bytes"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60

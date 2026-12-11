@@ -17,6 +17,8 @@ from app.domain.entities import (
     SearchResult,
     Tenant,
     User,
+    WebhookDelivery,
+    WebhookSubscription,
     Workflow,
     WorkflowState,
     WorkflowTransition,
@@ -279,3 +281,46 @@ class LlmPort(Protocol):
 
     def synthesize_answer(self, query: str, passages: list[SearchResult]) -> str:
         """Synthesize a grounded answer from retrieved semantic passages."""
+
+
+@dataclass(frozen=True)
+class EmailAttachmentItem:
+    """Extracted email attachment ready for DMS ingestion."""
+
+    filename: str
+    mime_type: str
+    content: bytes
+
+
+class WebhookRepositoryPort(Protocol):
+    """Persistence contract for outbound webhook subscriptions and deliveries."""
+
+    def save_subscription(self, sub: WebhookSubscription) -> WebhookSubscription:
+        """Persist a webhook subscription."""
+
+    def list_subscriptions(self, tenant_id: UUID) -> list[WebhookSubscription]:
+        """List webhook subscriptions for a tenant."""
+
+    def record_delivery(self, delivery: WebhookDelivery) -> WebhookDelivery:
+        """Persist a webhook delivery attempt."""
+
+    def list_deliveries(self, tenant_id: UUID, limit: int = 50) -> list[WebhookDelivery]:
+        """List recent webhook delivery attempts."""
+
+
+class WebhookDispatcherPort(Protocol):
+    """Outbound HTTP webhook delivery contract."""
+
+    def dispatch(
+        self, subscription: WebhookSubscription, event: str, payload: dict[str, Any]
+    ) -> WebhookDelivery:
+        """Sign and POST event payload to subscription.url."""
+
+
+class EmailIngestPort(Protocol):
+    """IMAP / email attachment ingestion contract."""
+
+    def fetch_unread_attachments(
+        self, host: str, port: int, username: str, password: str
+    ) -> list[EmailAttachmentItem]:
+        """Fetch unread message attachments from an email inbox."""

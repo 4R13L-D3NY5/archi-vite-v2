@@ -26,6 +26,7 @@ from app.infrastructure.api.main import (
     get_text_extractor,
     get_user_repo,
     get_vector_store,
+    get_webhook_repo,
 )
 from app.infrastructure.persistence.in_memory import (
     InMemoryAuditRepository,
@@ -34,6 +35,7 @@ from app.infrastructure.persistence.in_memory import (
     InMemoryTenantRepository,
     InMemoryUserRepository,
     InMemoryVectorStore,
+    InMemoryWebhookRepository,
 )
 from app.infrastructure.storage.local_storage import LocalStorageAdapter
 
@@ -109,6 +111,7 @@ def test_http_upload_enqueues_job_and_search_endpoint_works(tmp_path: Path) -> N
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_vector_store] = lambda: vector_store
     app.dependency_overrides[get_job_queue] = lambda: job_queue
+    app.dependency_overrides[get_webhook_repo] = lambda: InMemoryWebhookRepository()
 
     client = TestClient(app)
     try:
